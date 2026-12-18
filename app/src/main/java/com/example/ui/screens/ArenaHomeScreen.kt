@@ -1,0 +1,1530 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import java.util.Locale
+import com.example.R
+import com.example.data.model.AppConfig
+import com.example.data.model.Registration
+import com.example.data.model.RoomCredentials
+import com.example.data.model.Tournament
+import com.example.data.model.TournamentMode
+import com.example.data.model.TournamentStatus
+import com.example.data.model.UiState
+import com.example.data.model.UserProfile
+import com.example.ui.components.ClashSquadSettingsCard
+import com.example.ui.components.ConfirmMatchLossDialog
+import com.example.ui.components.CopyableCredentialRow
+import com.example.ui.components.CreateUserClashSquadDialog
+import com.example.ui.components.CreatorRoomCredentialsDialog
+import com.example.ui.components.EditIdentityDialog
+import com.example.ui.components.EmptyArenaBox
+import com.example.ui.components.ManageUserClashSquadDialog
+import com.example.ui.components.ModeBadge
+import com.example.ui.components.PlayerIdentityPill
+import com.example.ui.components.TournamentStatusBadge
+import com.example.ui.components.WinningScreenshotUploadDialog
+import com.example.ui.components.decodeQrBase64
+import com.example.ui.theme.BorderSteel
+import com.example.ui.theme.CarbonSurface
+import com.example.ui.theme.CrimsonFire
+import com.example.ui.theme.EmeraldWin
+import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.SlateCard
+import com.example.ui.theme.SolarAmber
+import com.example.ui.theme.SolarGold
+import com.example.ui.theme.TacticalCyan
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+
+@Composable
+fun ArenaHomeScreen(
+    profile: UserProfile?,
+    appConfig: AppConfig,
+    tournamentsState: UiState<List<Tournament>>,
+    myRegistrationsState: UiState<List<Registration>>,
+    selectedRegistrations: List<Registration>,
+    selectedRoomCredentials: RoomCredentials?,
+    isBusy: Boolean,
+    onSelectTournament: (String?) -> Unit,
+    onJoinTournament: (Tournament, UserProfile) -> Unit,
+    onCreateUserClashSquad: (
+        title: String,
+        mapName: String,
+        teamType: String,
+        entryFee: Long,
+        winningPrize: Long,
+        maxSlots: Long,
+        scheduledTimeText: String,
+        rulesSummary: String,
+        csRounds: Long,
+        csDefaultCoin: Long,
+        csLimitedAmmo: Boolean,
+        csCharacterSkill: Boolean,
+        csGunAttributes: Boolean,
+        csFallDamage: Boolean,
+        csAirdrop: Boolean,
+        csAllGuns: Boolean,
+        csAllowedGuns: List<String>
+    ) -> Unit,
+    onPublishRoomCredentials: (tournamentId: String, roomId: String, password: String, note: String, reveal: Boolean) -> Unit,
+    onUpdateUserClashSquadSettings: (
+        tournament: Tournament,
+        title: String,
+        mapName: String,
+        teamType: String,
+        winningPrize: Long,
+        maxSlots: Long,
+        scheduledTimeText: String,
+        rulesSummary: String,
+        csRounds: Long,
+        csDefaultCoin: Long,
+        csLimitedAmmo: Boolean,
+        csCharacterSkill: Boolean,
+        csGunAttributes: Boolean,
+        csFallDamage: Boolean,
+        csAirdrop: Boolean,
+        csAllGuns: Boolean,
+        csAllowedGuns: List<String>
+    ) -> Unit,
+    onCancelUserClashSquadMistake: (Tournament) -> Unit,
+    onSubmitWinningScreenshot: (tournamentId: String, victoryScreenshotBase64: String, historyScreenshotBase64: String, note: String) -> Unit,
+    onSubmitMatchLoss: (tournamentId: String) -> Unit,
+    onSaveIdentity: (String, String, String) -> Unit,
+    onNavigateToWallet: () -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    var modeFilter by remember { mutableStateOf<TournamentMode?>(null) }
+    var statusFilter by remember { mutableStateOf<TournamentStatus?>(null) }
+    var detailTournament by remember { mutableStateOf<Tournament?>(null) }
+    var showEditIdentity by remember { mutableStateOf(false) }
+    var showCreateUserCs by remember { mutableStateOf(false) }
+    var hostRoomTournament by remember { mutableStateOf<Tournament?>(null) }
+    var manageCsTournament by remember { mutableStateOf<Tournament?>(null) }
+    var screenshotTarget by remember { mutableStateOf<Pair<Tournament, Registration>?>(null) }
+    var lossTargetTournament by remember { mutableStateOf<Tournament?>(null) }
+
+    val myRegistrationsByTourId = remember(myRegistrationsState) {
+        (myRegistrationsState as? UiState.Success)?.data?.associateBy { it.tournamentId } ?: emptyMap()
+    }
+    val joinedIds = myRegistrationsByTourId.keys
+    val nowMs by produceState(initialValue = System.currentTimeMillis()) {
+        while (true) {
+            delay(1000L)
+            value = System.currentTimeMillis()
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBg)
+            .testTag("arena_home_list"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Top Header + Wallet Pill
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "FIRE8",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = SolarAmber
+                    )
+                    Text(
+                        text = "Free Fire Custom Tournaments",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+                Surface(
+                    onClick = onNavigateToWallet,
+                    color = SlateCard,
+                    border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.6f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("header_wallet_chip")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.AccountBalanceWallet,
+                            contentDescription = "Wallet Balance",
+                            tint = SolarAmber,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "₹${profile?.totalCombinedBalance ?: 0}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // Player IGN + UID + Gmail Pill
+        if (profile != null) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PlayerIdentityPill(profile = profile)
+                    if (profile.isEffectivelyBanned(nowMs)) {
+                        val isPerm = profile.isPermanentBan
+                        val remMs = profile.remainingBanMillis(nowMs)
+                        val totalMins = (remMs / 60_000L).coerceAtLeast(1L)
+                        val hrs = totalMins / 60L
+                        val mins = totalMins % 60L
+                        Surface(
+                            color = CrimsonFire.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, CrimsonFire.copy(alpha = 0.75f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ban_status_banner")
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = if (isPerm) {
+                                        "ACCOUNT PERMANENTLY BANNED (Strike ${profile.banStrikes}/2)"
+                                    } else {
+                                        "TEMPORARILY BANNED (1st Strike • ${hrs}h ${mins}m left)"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = CrimsonFire
+                                )
+                                Text(
+                                    text = buildString {
+                                        if (profile.banReason.isNotBlank()) append("Reason: ${profile.banReason}. ")
+                                        if (!isPerm) {
+                                            append("Warning: Repeating a fake claim triggers a PERMANENT BAN.")
+                                        } else {
+                                            append("Contact Staff/Admin to review or remove ban.")
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary
+                                )
+                            }
+                        }
+                    }
+                    if (!profile.hasCompleteGameIdentity) {
+                        Surface(
+                            onClick = { showEditIdentity = true },
+                            color = CrimsonFire.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, CrimsonFire.copy(alpha = 0.6f)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("setup_identity_banner")
+                        ) {
+                            Text(
+                                text = "Tap here to set your Free Fire IGN & UID before joining custom rooms!",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = CrimsonFire,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Announcement & Economics Strip
+        item {
+            Surface(
+                color = CarbonSurface,
+                border = BorderStroke(1.dp, BorderSteel),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.Bolt, contentDescription = null, tint = SolarGold, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "Booyah Custom Rooms • Full Map & Clash Squad",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = SolarGold
+                        )
+                    }
+                    if (appConfig.announcement.isNotBlank()) {
+                        Text(
+                            text = appConfig.announcement,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        // User Clash Squad Custom Room Creation Card (20% compulsory commission + Coins Required)
+        if (profile != null) {
+            item {
+                val hasCoins = profile.totalCombinedBalance > 0L
+                Surface(
+                    color = if (hasCoins) TacticalCyan.copy(alpha = 0.09f) else CrimsonFire.copy(alpha = 0.09f),
+                    border = BorderStroke(1.dp, (if (hasCoins) TacticalCyan else SolarAmber).copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Host a Clash Squad Custom (CS Only)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (hasCoins) TacticalCyan else SolarAmber
+                            )
+                            Text(
+                                text = if (hasCoins) {
+                                    "You are Host • Coins: ₹${profile.totalCombinedBalance} • Wait for joiner, then share ID/Pass"
+                                } else {
+                                    "Wallet coins required to create CS room (Min deposit ₹${appConfig.minDeposit})"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (hasCoins) TextSecondary else CrimsonFire
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                when {
+                                    !profile.hasCompleteGameIdentity -> {
+                                        onShowMessage("Set your Free Fire IGN & UID before creating a custom room.")
+                                        showEditIdentity = true
+                                    }
+                                    !hasCoins -> {
+                                        onShowMessage("You need coins in your wallet to create a custom room. Deposit first.")
+                                        onNavigateToWallet()
+                                    }
+                                    else -> showCreateUserCs = true
+                                }
+                            },
+                            enabled = !isBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (hasCoins) TacticalCyan else SolarAmber,
+                                contentColor = ObsidianBg
+                            ),
+                            modifier = Modifier.testTag("user_create_cs_button")
+                        ) {
+                            Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (hasCoins) "Create CS" else "Add Coins", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Mode & Status Filter Chips
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(
+                            selected = modeFilter == null,
+                            onClick = { modeFilter = null },
+                            label = { Text("All Modes") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = SolarAmber.copy(alpha = 0.2f),
+                                selectedLabelColor = SolarAmber
+                            )
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = modeFilter == TournamentMode.FULL_MAP,
+                            onClick = {
+                                modeFilter = if (modeFilter == TournamentMode.FULL_MAP) null else TournamentMode.FULL_MAP
+                            },
+                            label = { Text("Full Map") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = SolarAmber.copy(alpha = 0.2f),
+                                selectedLabelColor = SolarAmber
+                            ),
+                            modifier = Modifier.testTag("filter_full_map")
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = modeFilter == TournamentMode.CLASH_SQUAD,
+                            onClick = {
+                                modeFilter = if (modeFilter == TournamentMode.CLASH_SQUAD) null else TournamentMode.CLASH_SQUAD
+                            },
+                            label = { Text("Clash Squad") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = TacticalCyan.copy(alpha = 0.2f),
+                                selectedLabelColor = TacticalCyan
+                            ),
+                            modifier = Modifier.testTag("filter_clash_squad")
+                        )
+                    }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(
+                            selected = statusFilter == null,
+                            onClick = { statusFilter = null },
+                            label = { Text("All Status") }
+                        )
+                    }
+                    TournamentStatus.entries
+                        .filter { it != TournamentStatus.COMPLETED }
+                        .forEach { st ->
+                            item {
+                                FilterChip(
+                                    selected = statusFilter == st,
+                                    onClick = { statusFilter = if (statusFilter == st) null else st },
+                                    label = { Text(st.displayName) }
+                                )
+                            }
+                        }
+                }
+            }
+        }
+
+        // Tournament List
+        when (tournamentsState) {
+            is UiState.Loading -> {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = SolarAmber)
+                    }
+                }
+            }
+            is UiState.Error -> {
+                item {
+                    EmptyArenaBox(
+                        icon = { Icon(Icons.Default.SportsEsports, null, tint = CrimsonFire, modifier = Modifier.size(36.dp)) },
+                        title = "Unable to load tournaments",
+                        subtitle = tournamentsState.message
+                    )
+                }
+            }
+            is UiState.Success -> {
+                val filtered = tournamentsState.data.filter { tour ->
+                    (modeFilter == null || tour.parsedMode == modeFilter) &&
+                        (statusFilter == null || tour.parsedStatus == statusFilter)
+                }
+                if (filtered.isEmpty()) {
+                    item {
+                        EmptyArenaBox(
+                            icon = { Icon(Icons.Default.SportsEsports, null, tint = SolarAmber, modifier = Modifier.size(40.dp)) },
+                            title = "No custom rooms open yet",
+                            subtitle = "Staff or Admin can create Full Map and Clash Squad rooms, or players can create Clash Squad."
+                        )
+                    }
+                } else {
+                    items(filtered, key = { it.id }) { tournament ->
+                        val myReg = myRegistrationsByTourId[tournament.id]
+                        TournamentCard(
+                            tournament = tournament,
+                            nowMs = nowMs,
+                            alreadyJoined = joinedIds.contains(tournament.id),
+                            mySettled = myReg?.settled == true,
+                            myProofSubmitted = myReg?.hasSubmittedResult == true,
+                            myClaim = myReg?.matchResultClaim ?: "",
+                            isCreator = profile?.userId != null && tournament.createdBy == profile.userId,
+                            onOpenDetails = {
+                                onSelectTournament(tournament.id)
+                                detailTournament = tournament
+                            },
+                            onManageSettings = { manageCsTournament = tournament },
+                            onShareCredentials = {
+                                onSelectTournament(tournament.id)
+                                hostRoomTournament = tournament
+                            },
+                            onCompleteMatch = {
+                                if (myReg != null) {
+                                    screenshotTarget = tournament to myReg
+                                }
+                            },
+                            onLoseMatch = {
+                                lossTargetTournament = tournament
+                            },
+                            onQuickJoin = {
+                                if (profile == null) return@TournamentCard
+                                if (!profile.hasCompleteGameIdentity) {
+                                    showEditIdentity = true
+                                } else {
+                                    onJoinTournament(tournament, profile)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEditIdentity && profile != null) {
+        EditIdentityDialog(
+            initialDisplayName = profile.displayName,
+            initialIgn = profile.inGameName,
+            initialFfUid = profile.ffUid,
+            email = profile.email,
+            onDismiss = { showEditIdentity = false },
+            onSave = { name, ign, uid ->
+                onSaveIdentity(name, ign, uid)
+                showEditIdentity = false
+            }
+        )
+    }
+
+    if (showCreateUserCs && profile != null) {
+        CreateUserClashSquadDialog(
+            availableCoins = profile.totalCombinedBalance,
+            onDismiss = { showCreateUserCs = false },
+            onCreate = { title, mapName, teamType, entryFee, winPrize, maxSlots, schedule, rules,
+                         csRounds, csCoin, csLimitedAmmo, csSkill, csAttr, csFall, csAirdrop, csAllGuns, csGuns ->
+                onCreateUserClashSquad(
+                    title, mapName, teamType, entryFee, winPrize, maxSlots, schedule, rules,
+                    csRounds, csCoin, csLimitedAmmo, csSkill, csAttr, csFall, csAirdrop, csAllGuns, csGuns
+                )
+                showCreateUserCs = false
+            }
+        )
+    }
+
+    hostRoomTournament?.let { tour ->
+        CreatorRoomCredentialsDialog(
+            tournament = tour,
+            existingCreds = selectedRoomCredentials,
+            onDismiss = { hostRoomTournament = null },
+            onSave = { roomId, pass, note, reveal ->
+                onPublishRoomCredentials(tour.id, roomId, pass, note, reveal)
+                hostRoomTournament = null
+            }
+        )
+    }
+
+    screenshotTarget?.let { (tour, reg) ->
+        WinningScreenshotUploadDialog(
+            tournamentTitle = tour.title,
+            existingRegistration = reg,
+            isBusy = isBusy,
+            onDismiss = { screenshotTarget = null },
+            onShowMessage = onShowMessage,
+            onSubmit = { victoryB64, historyB64, note ->
+                onSubmitWinningScreenshot(tour.id, victoryB64, historyB64, note)
+                screenshotTarget = null
+            }
+        )
+    }
+
+    lossTargetTournament?.let { tour ->
+        ConfirmMatchLossDialog(
+            tournamentTitle = tour.title,
+            winningPrize = tour.winningPrize,
+            isBusy = isBusy,
+            onDismiss = { lossTargetTournament = null },
+            onConfirmLoss = {
+                onSubmitMatchLoss(tour.id)
+                lossTargetTournament = null
+            }
+        )
+    }
+
+    manageCsTournament?.let { tour ->
+        ManageUserClashSquadDialog(
+            tournament = tour,
+            isBusy = isBusy,
+            onDismiss = { manageCsTournament = null },
+            onSaveSettings = { title, mapName, teamType, winPrize, maxSlots, schedule, rules,
+                               csRounds, csCoin, csLimitedAmmo, csSkill, csAttr, csFall, csAirdrop, csAllGuns, csGuns ->
+                onUpdateUserClashSquadSettings(
+                    tour, title, mapName, teamType, winPrize, maxSlots, schedule, rules,
+                    csRounds, csCoin, csLimitedAmmo, csSkill, csAttr, csFall, csAirdrop, csAllGuns, csGuns
+                )
+                manageCsTournament = null
+            },
+            onCancelMistakeRoom = {
+                onCancelUserClashSquadMistake(tour)
+                manageCsTournament = null
+                if (detailTournament?.id == tour.id) {
+                    detailTournament = null
+                    onSelectTournament(null)
+                }
+            }
+        )
+    }
+
+    LaunchedEffect(tournamentsState, detailTournament?.id) {
+        val tour = detailTournament ?: return@LaunchedEffect
+        val loadedList = (tournamentsState as? UiState.Success)?.data ?: return@LaunchedEffect
+        if (loadedList.none { it.id == tour.id }) {
+            detailTournament = null
+            onSelectTournament(null)
+        }
+    }
+
+    detailTournament?.let { tour ->
+        val listLoaded = tournamentsState is UiState.Success
+        val latestTour = (tournamentsState as? UiState.Success)?.data?.firstOrNull { it.id == tour.id }
+        if (listLoaded && latestTour == null) {
+            return@let
+        }
+        val activeTour = latestTour ?: tour
+        val isCreator = profile?.userId != null && activeTour.createdBy == profile.userId
+        val myRegistration = myRegistrationsByTourId[activeTour.id]
+        TournamentDetailDialog(
+            tournament = activeTour,
+            nowMs = nowMs,
+            alreadyJoined = joinedIds.contains(activeTour.id),
+            myRegistration = myRegistration,
+            isCreator = isCreator,
+            registrations = selectedRegistrations,
+            roomCredentials = selectedRoomCredentials,
+            isBusy = isBusy,
+            onJoin = {
+                if (profile != null) {
+                    if (!profile.hasCompleteGameIdentity) {
+                        showEditIdentity = true
+                    } else {
+                        onJoinTournament(activeTour, profile)
+                    }
+                }
+            },
+            onOpenHostRoomEditor = { hostRoomTournament = activeTour },
+            onOpenManageSettings = { manageCsTournament = activeTour },
+            onOpenScreenshotUpload = {
+                if (myRegistration != null) {
+                    screenshotTarget = activeTour to myRegistration
+                }
+            },
+            onOpenLoseConfirm = {
+                lossTargetTournament = activeTour
+            },
+            onShowMessage = onShowMessage,
+            onDismiss = {
+                detailTournament = null
+                onSelectTournament(null)
+            }
+        )
+    }
+}
+
+@Composable
+private fun TournamentCard(
+    tournament: Tournament,
+    nowMs: Long,
+    alreadyJoined: Boolean,
+    mySettled: Boolean,
+    myProofSubmitted: Boolean,
+    myClaim: String,
+    isCreator: Boolean,
+    onOpenDetails: () -> Unit,
+    onManageSettings: () -> Unit,
+    onShareCredentials: () -> Unit,
+    onCompleteMatch: () -> Unit,
+    onLoseMatch: () -> Unit,
+    onQuickJoin: () -> Unit
+) {
+    val bannerRes = if (tournament.parsedMode == TournamentMode.FULL_MAP) {
+        R.drawable.img_full_map_1797481325865
+    } else {
+        R.drawable.img_clash_squad_1797481326038
+    }
+    val progress = if (tournament.maxSlots > 0) {
+        (tournament.joinedCount.toFloat() / tournament.maxSlots.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    Surface(
+        onClick = onOpenDetails,
+        color = SlateCard,
+        border = BorderStroke(1.dp, if (alreadyJoined) EmeraldWin.copy(alpha = 0.6f) else BorderSteel),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("tournament_card_${tournament.id}")
+    ) {
+        Column {
+            // Artwork Header
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(128.dp)
+                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+            ) {
+                Image(
+                    painter = painterResource(id = bannerRes),
+                    contentDescription = tournament.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Black.copy(alpha = 0.18f), SlateCard.copy(alpha = 0.96f))
+                            )
+                        )
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ModeBadge(tournament.parsedMode)
+                        StatusBadge(
+                            text = "${tournament.mapName.uppercase()} • ${tournament.teamType}",
+                            color = TextPrimary
+                        )
+                        if (isCreator && tournament.parsedMode == TournamentMode.CLASH_SQUAD) {
+                            StatusBadge(
+                                text = "YOU ARE HOST",
+                                color = TacticalCyan,
+                                modifier = Modifier.testTag("host_badge_${tournament.id}")
+                            )
+                        }
+                    }
+                    TournamentStatusBadge(tournament.parsedStatus)
+                }
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = tournament.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.Schedule, null, tint = SolarAmber, modifier = Modifier.size(14.dp))
+                        Text(
+                            text = tournament.scheduledTimeText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Metrics Grid (Entry Fee, Winner Prize, Slots) — commission hidden from users
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    MetricChip(label = "WINNER PRIZE", value = "₹${tournament.winningPrize}", color = SolarGold)
+                    MetricChip(label = "ENTRY FEE", value = if (tournament.entryFee == 0L) "FREE" else "₹${tournament.entryFee}", color = TacticalCyan)
+                    MetricChip(label = "SLOTS", value = "${tournament.joinedCount}/${tournament.maxSlots}", color = EmeraldWin)
+                }
+                if (tournament.parsedMode == TournamentMode.CLASH_SQUAD) {
+                    val ammoText = if (!tournament.csLimitedAmmo) "Unlimited Ammo" else "Limited Ammo"
+                    val gunsText = if (tournament.csAllGuns) "All Guns" else "${tournament.effectiveAllowedGuns.size} Guns"
+                    Text(
+                        text = "${tournament.csRounds} Rds • Coin ${tournament.csDefaultCoin} • $ammoText • $gunsText",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TacticalCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Slots Bar
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Default.Groups, null, tint = TextSecondary, modifier = Modifier.size(15.dp))
+                            Text(
+                                text = "${tournament.joinedCount}/${tournament.maxSlots} Joined",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextPrimary
+                            )
+                        }
+                        Text(
+                            text = "${tournament.seatsLeft} slots left",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (tournament.seatsLeft > 0) EmeraldWin else CrimsonFire
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                        color = if (tournament.parsedMode == TournamentMode.FULL_MAP) SolarAmber else TacticalCyan,
+                        trackColor = BorderSteel
+                    )
+                }
+
+                if (tournament.resultDisputed) {
+                    Surface(
+                        color = CrimsonFire.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, CrimsonFire.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.Warning, null, tint = CrimsonFire, modifier = Modifier.size(15.dp))
+                            Text(
+                                text = "DISPUTE: Both claimed 'I Won' — Staff checking proofs (Result in 10 mins). Fake claim = BAN + Wallet Penalty.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CrimsonFire
+                            )
+                        }
+                    }
+                } else if (tournament.isUserCreated && tournament.parsedMode == TournamentMode.CLASH_SQUAD && tournament.parsedStatus == TournamentStatus.LIVE) {
+                    Surface(
+                        color = EmeraldWin.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.CheckCircle, null, tint = EmeraldWin, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = "Auto-LIVE • Room ID & Password Public — Submit 'I Won' or 'I Lost' after match",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldWin
+                            )
+                        }
+                    }
+                } else if (tournament.isUserCreated && tournament.parsedMode == TournamentMode.CLASH_SQUAD && tournament.parsedStatus == TournamentStatus.UPCOMING) {
+                    val remainingMs = tournament.remainingAutoCloseMillis(nowMs)
+                    if (tournament.hasParticipantAndCredentials) {
+                        Surface(
+                            color = EmeraldWin.copy(alpha = 0.1f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Default.CheckCircle, null, tint = EmeraldWin, modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = "Timer Stopped • Player Joined & ID/Pass Shared",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldWin
+                                )
+                            }
+                        }
+                    } else if (remainingMs >= 0L) {
+                        val totalSec = (remainingMs / 1000L).toInt()
+                        val mm = totalSec / 60
+                        val ss = totalSec % 60
+                        val urgent = totalSec < 120
+                        val badgeColor = if (urgent) CrimsonFire else SolarAmber
+                        val timerText = if (tournament.joinedCount < 2L) {
+                            String.format(Locale.US, "Auto-Close in %02d:%02d • Waiting for opponent (ID/Pass locked)", mm, ss)
+                        } else {
+                            String.format(Locale.US, "Opponent Joined! Host ID/Pass Timer: %02d:%02d (Auto-refund if missed)", mm, ss)
+                        }
+                        Surface(
+                            color = badgeColor.copy(alpha = 0.1f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Default.Schedule, null, tint = badgeColor, modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = timerText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = badgeColor
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Action Buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onOpenDetails,
+                        colors = ButtonDefaults.buttonColors(containerColor = CarbonSurface, contentColor = TextPrimary),
+                        border = BorderStroke(1.dp, BorderSteel),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("details_button_${tournament.id}")
+                    ) {
+                        Text(
+                            if (tournament.parsedMode == TournamentMode.CLASH_SQUAD) {
+                                "Details & ID/Password"
+                            } else {
+                                "Details & Roster"
+                            }
+                        )
+                    }
+                    if (isCreator && tournament.parsedMode == TournamentMode.CLASH_SQUAD && tournament.parsedStatus == TournamentStatus.UPCOMING) {
+                        Button(
+                            onClick = onManageSettings,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = TacticalCyan.copy(alpha = 0.18f),
+                                contentColor = TacticalCyan
+                            ),
+                            border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("manage_card_${tournament.id}")
+                        ) {
+                            Icon(Icons.Default.Settings, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Manage", fontWeight = FontWeight.Bold)
+                        }
+                    } else if (alreadyJoined) {
+                        Surface(
+                            color = EmeraldWin.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, EmeraldWin),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.CheckCircle, null, tint = EmeraldWin, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = when {
+                                        mySettled -> "SETTLED"
+                                        myProofSubmitted -> "Submitted"
+                                        else -> "JOINED"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = EmeraldWin
+                                )
+                            }
+                        }
+                    } else {
+                        Button(
+                            onClick = onQuickJoin,
+                            enabled = tournament.parsedStatus == TournamentStatus.UPCOMING && tournament.seatsLeft > 0,
+                            colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = ObsidianBg),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("join_button_${tournament.id}")
+                        ) {
+                            Text(
+                                text = if (tournament.seatsLeft == 0L) "FULL" else "Join ₹${tournament.entryFee}",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                if (isCreator && tournament.parsedMode == TournamentMode.CLASH_SQUAD &&
+                    tournament.parsedStatus in listOf(TournamentStatus.UPCOMING, TournamentStatus.LIVE) &&
+                    !tournament.roomRevealed
+                ) {
+                    if (tournament.joinedCount >= 2L) {
+                        Button(
+                            onClick = onShareCredentials,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SolarAmber.copy(alpha = 0.18f),
+                                contentColor = SolarAmber
+                            ),
+                            border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("share_creds_card_${tournament.id}")
+                        ) {
+                            Icon(Icons.Default.Key, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Host: Publish Room ID & Password (Auto-LIVE)", fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Surface(
+                            color = CarbonSurface,
+                            border = BorderStroke(1.dp, BorderSteel),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("share_creds_locked_${tournament.id}")
+                        ) {
+                            Text(
+                                text = "You are Host • Room ID & Password locked until an opponent joins (${tournament.joinedCount}/${tournament.maxSlots})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextMuted,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
+
+                // "I Won" & "I Lost" ONLY for User Clash Squad after Room ID & Password is public. Full Map has no self-claim or public manual notice.
+                if (alreadyJoined && !mySettled &&
+                    tournament.supportsSelfResultSubmission &&
+                    tournament.parsedStatus in listOf(TournamentStatus.UPCOMING, TournamentStatus.LIVE)
+                ) {
+                    if (myProofSubmitted) {
+                        Surface(
+                            color = (if (myClaim == "LOST") CrimsonFire else EmeraldWin).copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, (if (myClaim == "LOST") CrimsonFire else EmeraldWin).copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (myClaim == "WON") "Submitted • Waiting opponent 'I Lost' for auto-payout"
+                                    else "Submitted",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (myClaim == "LOST") CrimsonFire else EmeraldWin,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    } else if (!tournament.roomRevealed) {
+                        Surface(
+                            color = CarbonSurface,
+                            border = BorderStroke(1.dp, BorderSteel),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Waiting for Host to publish Room ID & Password before result unlocks",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = onCompleteMatch,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = EmeraldWin,
+                                    contentColor = ObsidianBg
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("won_card_${tournament.id}")
+                            ) {
+                                Icon(Icons.Default.EmojiEvents, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("I Won", fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = onLoseMatch,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CrimsonFire.copy(alpha = 0.18f),
+                                    contentColor = CrimsonFire
+                                ),
+                                border = BorderStroke(1.dp, CrimsonFire.copy(alpha = 0.65f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("lost_card_${tournament.id}")
+                            ) {
+                                Text("I Lost", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricChip(label: String, value: String, color: Color) {
+    Surface(
+        color = CarbonSurface,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, BorderSteel)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+            Text(value, style = MaterialTheme.typography.titleMedium, color = color, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun StatusBadge(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = Color.Black.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun TournamentDetailDialog(
+    tournament: Tournament,
+    nowMs: Long,
+    alreadyJoined: Boolean,
+    myRegistration: Registration?,
+    isCreator: Boolean,
+    registrations: List<Registration>,
+    roomCredentials: RoomCredentials?,
+    isBusy: Boolean,
+    onJoin: () -> Unit,
+    onOpenHostRoomEditor: () -> Unit,
+    onOpenManageSettings: () -> Unit,
+    onOpenScreenshotUpload: () -> Unit,
+    onOpenLoseConfirm: () -> Unit,
+    onShowMessage: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Column {
+                Text(tournament.title, style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "${tournament.parsedMode.displayName} • ${tournament.mapName} • ${tournament.teamType}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SolarAmber
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (tournament.isUserCreated && tournament.parsedMode == TournamentMode.CLASH_SQUAD && tournament.parsedStatus == TournamentStatus.UPCOMING) {
+                    val remainingMs = tournament.remainingAutoCloseMillis(nowMs)
+                    val stopped = tournament.hasParticipantAndCredentials
+                    Surface(
+                        color = (if (stopped) EmeraldWin else SolarAmber).copy(alpha = 0.1f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, (if (stopped) EmeraldWin else SolarAmber).copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val totalSec = (remainingMs.coerceAtLeast(0L) / 1000L).toInt()
+                        val mm = totalSec / 60
+                        val ss = totalSec % 60
+                        val text = when {
+                            stopped -> "10-Min Timer Stopped • Player Joined & Room ID/Pass Shared"
+                            tournament.joinedCount < 2L -> String.format(
+                                Locale.US,
+                                "Phase 1 Timer: %02d:%02d left waiting for a player to join (Auto-refund if no joiner)",
+                                mm,
+                                ss
+                            )
+                            else -> String.format(
+                                Locale.US,
+                                "Phase 2 Timer: Opponent joined! %02d:%02d left for Host to share Room ID & Password",
+                                mm,
+                                ss
+                            )
+                        }
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (stopped) EmeraldWin else SolarAmber,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                // Match Prize Summary (Commission hidden from users)
+                Surface(
+                    color = CarbonSurface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, BorderSteel)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Match Entry & Winner Prize", style = MaterialTheme.typography.titleSmall, color = SolarGold)
+                        Text("• Entry Fee: ₹${tournament.entryFee}", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                        Text("• Winner / Booyah Prize: ₹${tournament.winningPrize}", style = MaterialTheme.typography.bodySmall, color = EmeraldWin)
+                    }
+                }
+
+                if (tournament.parsedMode == TournamentMode.CLASH_SQUAD) {
+                    ClashSquadSettingsCard(tournament = tournament)
+                    if (isCreator && tournament.parsedStatus == TournamentStatus.UPCOMING) {
+                        Button(
+                            onClick = onOpenManageSettings,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = TacticalCyan.copy(alpha = 0.18f),
+                                contentColor = TacticalCyan
+                            ),
+                            border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("detail_manage_settings_button")
+                        ) {
+                            Icon(Icons.Default.Settings, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Manage Room Settings / Fix Mistake", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                // Custom Room ID & Password (for joined players or creator)
+                if (alreadyJoined || isCreator) {
+                    Surface(
+                        color = TacticalCyan.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Icons.Default.Key, null, tint = TacticalCyan, modifier = Modifier.size(18.dp))
+                                    Text("Custom Room Access", style = MaterialTheme.typography.titleSmall, color = TacticalCyan)
+                                }
+                                if (isCreator && (!tournament.isUserCreated || tournament.joinedCount >= 2L)) {
+                                    TextButton(onClick = onOpenHostRoomEditor) {
+                                        Text("Set Room ID/Pass", color = SolarAmber)
+                                    }
+                                }
+                            }
+                            if ((tournament.roomRevealed || isCreator) && roomCredentials != null) {
+                                CopyableCredentialRow("Room ID", roomCredentials.roomId, onShowMessage)
+                                CopyableCredentialRow("Room Password", roomCredentials.roomPassword, onShowMessage)
+                                if (roomCredentials.note.isNotBlank()) {
+                                    Text(roomCredentials.note, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                }
+                            } else {
+                                Text(
+                                    when {
+                                        isCreator && tournament.isUserCreated && tournament.joinedCount < 2L ->
+                                            "Wait for an opponent to join first (${tournament.joinedCount}/${tournament.maxSlots}) before Room ID & Password unlocks."
+                                        isCreator ->
+                                            "Tap 'Set Room ID/Pass' to share your custom room credentials with joined players."
+                                        else ->
+                                            "Room ID & Password will be revealed here once shared before match start."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Match Result Submission (I Won / I Lost ONLY for User CS after reveal; Full Map is Staff manual only)
+                if (alreadyJoined && myRegistration != null && tournament.parsedStatus != TournamentStatus.CANCELLED) {
+                    if (!tournament.supportsSelfResultSubmission) {
+                        Surface(
+                            color = CarbonSurface,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.55f))
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Full Map Manual Verification", style = MaterialTheme.typography.titleSmall, color = SolarAmber)
+                                Text(
+                                    "Full Map matches do not use 'I Won' / 'I Lost'. Staff verifies the scoreboard manually and credits Kills + Booyah coins.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    } else {
+                        val victoryBitmap = remember(myRegistration.winningScreenshotBase64) {
+                            decodeQrBase64(myRegistration.winningScreenshotBase64)
+                        }
+                        val historyBitmap = remember(myRegistration.historyScreenshotBase64) {
+                            decodeQrBase64(myRegistration.historyScreenshotBase64)
+                        }
+                        Surface(
+                            color = (if (tournament.resultDisputed) CrimsonFire else EmeraldWin).copy(alpha = 0.08f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, (if (tournament.resultDisputed) CrimsonFire else EmeraldWin).copy(alpha = 0.55f))
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(
+                                            imageVector = if (tournament.resultDisputed) Icons.Default.Warning else Icons.Default.EmojiEvents,
+                                            contentDescription = null,
+                                            tint = if (tournament.resultDisputed) CrimsonFire else EmeraldWin,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = if (tournament.resultDisputed) "Match Disputed (10-Min Review)" else "Match Result (I Won / I Lost)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (tournament.resultDisputed) CrimsonFire else EmeraldWin
+                                        )
+                                    }
+                                    if (myRegistration.hasSubmittedResult && !myRegistration.settled) {
+                                        StatusBadge("Submitted", EmeraldWin)
+                                    }
+                                }
+                                if (tournament.resultDisputed) {
+                                    Text(
+                                        "DISPUTE: Both claimed 'I Won' — Staff checking proofs (Result in 10 mins). Fake claim = Permanent BAN + Wallet Penalty!",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CrimsonFire
+                                    )
+                                } else {
+                                    Text(
+                                        if (myRegistration.settled) "Match settled (₹${myRegistration.totalPayout} credited)."
+                                        else if (myRegistration.hasSubmittedResult) "Submitted"
+                                        else if (!tournament.roomRevealed) "Host must share Room ID & Password first before submitting I Won / I Lost."
+                                        else "After match ends: Winner taps 'I Won' & uploads 2 proofs; Loser taps 'I Lost' -> prize auto-credits & moves to Completed! Fake Win claims = BAN + Wallet Penalty.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (myRegistration.hasSubmittedResult && !myRegistration.settled) EmeraldWin else TextSecondary
+                                    )
+                                }
+                                if (victoryBitmap != null || historyBitmap != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        victoryBitmap?.let { bmp ->
+                                            Image(
+                                                bitmap = bmp,
+                                                contentDescription = "In-Game Victory Proof",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(92.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                            )
+                                        }
+                                        historyBitmap?.let { bmp ->
+                                            Image(
+                                                bitmap = bmp,
+                                                contentDescription = "Game History Proof",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(92.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                            )
+                                        }
+                                    }
+                                }
+                                if (tournament.roomRevealed && !myRegistration.settled && !myRegistration.hasSubmittedResult) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(
+                                            onClick = onOpenScreenshotUpload,
+                                            enabled = !isBusy,
+                                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldWin, contentColor = ObsidianBg),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("detail_upload_screenshot_button")
+                                        ) {
+                                            Icon(Icons.Default.AddPhotoAlternate, null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("I Won", fontWeight = FontWeight.Bold)
+                                        }
+                                        Button(
+                                            onClick = onOpenLoseConfirm,
+                                            enabled = !isBusy,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = CrimsonFire.copy(alpha = 0.2f),
+                                                contentColor = CrimsonFire
+                                            ),
+                                            border = BorderStroke(1.dp, CrimsonFire.copy(alpha = 0.6f)),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("detail_lose_match_button")
+                                        ) {
+                                            Text("I Lost", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (tournament.rulesSummary.isNotBlank()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Match Rules", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                        Text(tournament.rulesSummary, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                }
+
+                HorizontalDivider(color = BorderSteel)
+
+                // Privacy-preserving room slots info (no other player PII or payouts revealed)
+                Text(
+                    text = if (tournament.parsedMode == TournamentMode.CLASH_SQUAD) {
+                        "Room Slots & Privacy (${tournament.joinedCount}/${tournament.maxSlots})"
+                    } else {
+                        "Joined Slots (${tournament.joinedCount}/${tournament.maxSlots})"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimary
+                )
+                Surface(
+                    color = CarbonSurface,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, BorderSteel),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("private_roster_notice")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "${tournament.joinedCount}/${tournament.maxSlots} Slots Filled • Other players' IGN, UID & match history are kept private.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        if (myRegistration != null) {
+                            Text(
+                                text = "Your Slot #${myRegistration.slotNumber} • Paid: ₹${myRegistration.entryPaid}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TacticalCyan
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!alreadyJoined && tournament.parsedStatus == TournamentStatus.UPCOMING && tournament.seatsLeft > 0) {
+                Button(
+                    onClick = onJoin,
+                    enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = ObsidianBg)
+                ) {
+                    Text("Join • ₹${tournament.entryFee}", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
+}

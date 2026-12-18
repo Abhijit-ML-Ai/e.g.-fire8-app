@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Fire8</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="nav_arena">Arena</string>
+    <string name="nav_matches">Matches</string>
+    <string name="nav_wallet">Wallet</string>
+    <string name="nav_staff">Staff</string>
+    <string name="nav_admin">Admin</string>
+    <string name="nav_profile">Profile</string>
+</resources>

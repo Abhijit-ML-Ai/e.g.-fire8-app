@@ -1,0 +1,442 @@
+package com.example.data.model
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+
+sealed interface UiState<out T> {
+    data object Loading : UiState<Nothing>
+    data class Success<T>(val data: T) : UiState<T>
+    data class Error(val message: String) : UiState<Nothing>
+}
+
+enum class UserRole(val key: String, val label: String) {
+    USER("user", "Player"),
+    STAFF("staff", "Staff"),
+    ADMIN("admin", "Admin");
+
+    companion object {
+        fun from(raw: String?): UserRole =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: USER
+    }
+}
+
+enum class TournamentMode(val key: String, val displayName: String) {
+    FULL_MAP("FULL_MAP", "Full Map"),
+    CLASH_SQUAD("CLASH_SQUAD", "Clash Squad");
+
+    companion object {
+        fun from(raw: String?): TournamentMode =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: FULL_MAP
+    }
+}
+
+enum class TournamentStatus(val key: String, val displayName: String) {
+    UPCOMING("UPCOMING", "Upcoming"),
+    LIVE("LIVE", "Live"),
+    COMPLETED("COMPLETED", "Completed"),
+    CANCELLED("CANCELLED", "Cancelled");
+
+    companion object {
+        fun from(raw: String?): TournamentStatus =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: UPCOMING
+    }
+}
+
+enum class TransactionType(val key: String, val label: String) {
+    DEPOSIT("DEPOSIT", "Deposit"),
+    WITHDRAWAL("WITHDRAWAL", "Withdrawal"),
+    ENTRY_FEE("ENTRY_FEE", "Entry Fee"),
+    WINNING("WINNING", "Match Winning"),
+    REFUND("REFUND", "Match Refund"),
+    PENALTY("PENALTY", "Penalty Deduction");
+
+    companion object {
+        fun from(raw: String?): TransactionType =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: DEPOSIT
+    }
+}
+
+enum class TransactionStatus(val key: String, val label: String) {
+    PENDING("PENDING", "Pending"),
+    APPROVED("APPROVED", "Approved"),
+    REJECTED("REJECTED", "Rejected"),
+    COMPLETED("COMPLETED", "Completed");
+
+    companion object {
+        fun from(raw: String?): TransactionStatus =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: PENDING
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class UserProfile(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val email: String = "",
+    val displayName: String = "",
+    val inGameName: String = "",
+    val ffUid: String = "",
+    val role: String = "user",
+    val walletBalance: Long = 0L,
+    val winningBalance: Long = 0L,
+    val totalKills: Long = 0L,
+    val matchesPlayed: Long = 0L,
+    val totalEarnings: Long = 0L,
+    val banned: Boolean = false,
+    val banStrikes: Long = 0L,
+    val banType: String = "",
+    val banUntil: Timestamp? = null,
+    val banReason: String = "",
+    val lastRefundTourId: String = "",
+    val lastWinTourId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val totalCombinedBalance: Long get() = walletBalance + winningBalance
+    val parsedRole: UserRole get() = UserRole.from(role)
+    val hasCompleteGameIdentity: Boolean get() = inGameName.trim().length >= 2 && ffUid.trim().length >= 4
+
+    val isTemporaryBan: Boolean
+        get() = banned && banType.equals("TEMPORARY", ignoreCase = true)
+
+    val isPermanentBan: Boolean
+        get() = banned && !isTemporaryBan
+
+    fun isTemporaryBanActive(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (!isTemporaryBan) return false
+        val untilMs = banUntil?.toDate()?.time ?: return true
+        return nowMillis < untilMs
+    }
+
+    fun isEffectivelyBanned(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (!banned) return false
+        return if (isTemporaryBan) isTemporaryBanActive(nowMillis) else true
+    }
+
+    fun remainingBanMillis(nowMillis: Long = System.currentTimeMillis()): Long {
+        if (!isTemporaryBanActive(nowMillis)) return 0L
+        val untilMs = banUntil?.toDate()?.time ?: return 0L
+        return (untilMs - nowMillis).coerceAtLeast(0L)
+    }
+
+    companion object {
+        const val TEMP_BAN_DURATION_MILLIS: Long = 24L * 60L * 60L * 1000L
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class AppConfig(
+    val perKillReward: Long = 25L,
+    val commissionPercent: Long = 20L,
+    val minDeposit: Long = 30L,
+    val minWithdrawal: Long = 200L,
+    val upiId: String = "9800000000",
+    val upiDisplayName: String = "Fire8 Esports",
+    val esewaId: String = "9800000000",
+    val esewaAccountName: String = "Fire8 Esports",
+    val esewaQrBase64: String = "",
+    val supportEmail: String = "",
+    val announcement: String = "Fire8 Full Map & Clash Squad Custom Rooms • Fast eSewa Payouts",
+    val fairPlayPolicy: String = DefaultPolicies.FAIR_PLAY,
+    val roomRulesPolicy: String = DefaultPolicies.ROOM_RULES,
+    val commissionPolicy: String = DefaultPolicies.COMMISSION,
+    val walletPolicy: String = DefaultPolicies.WALLET,
+    val refundPolicy: String = DefaultPolicies.REFUND,
+    val privacyPolicy: String = DefaultPolicies.PRIVACY,
+    val updatedBy: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val effectiveEsewaId: String get() = esewaId.ifBlank { upiId }
+    val effectiveEsewaName: String get() = esewaAccountName.ifBlank { upiDisplayName }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class Tournament(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val mode: String = "FULL_MAP",
+    val mapName: String = "Bermuda",
+    val teamType: String = "SOLO",
+    val entryFee: Long = 50L,
+    val perKillReward: Long = 25L,
+    val commissionPercent: Long = 20L,
+    val winningPrize: Long = 400L,
+    val maxSlots: Long = 48L,
+    val joinedCount: Long = 0L,
+    val status: String = "UPCOMING",
+    val scheduledTimeText: String = "",
+    val roomRevealed: Boolean = false,
+    val rulesSummary: String = "",
+    val createdBy: String = "",
+    val createdByName: String = "",
+    val creatorRole: String = "staff",
+    val csRounds: Long = 13L,
+    val csDefaultCoin: Long = 1500L,
+    val csLimitedAmmo: Boolean = false,
+    val csCharacterSkill: Boolean = true,
+    val csGunAttributes: Boolean = true,
+    val csFallDamage: Boolean = true,
+    val csAirdrop: Boolean = false,
+    val csAllGuns: Boolean = true,
+    val csAllowedGuns: List<String> = FreeFireWeapons.ALL_GUNS,
+    val winnerUserId: String = "",
+    val loserUserId: String = "",
+    val resultDisputed: Boolean = false,
+    val opponentJoinedAt: Timestamp? = null,
+    val cancelledAt: Timestamp? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val parsedMode: TournamentMode get() = TournamentMode.from(mode)
+    val parsedStatus: TournamentStatus get() = TournamentStatus.from(status)
+    val grossMaxPool: Long get() = entryFee * maxSlots
+    val grossCurrentPool: Long get() = entryFee * joinedCount
+    val baseCommissionAmount: Long get() = computeClashSquadCommission(entryFee, commissionPercent)
+    val baseWinnerPrizeAfterCommission: Long get() = computeClashSquadWinnerPrize(entryFee, commissionPercent)
+    val platformCommissionFromMax: Long get() = (grossMaxPool * commissionPercent) / 100L
+    val netPoolFromMax: Long get() = grossMaxPool - platformCommissionFromMax
+    val seatsLeft: Long get() = (maxSlots - joinedCount).coerceAtLeast(0L)
+    val isUserCreated: Boolean get() = creatorRole == "user"
+    val supportsSelfResultSubmission: Boolean
+        get() = parsedMode == TournamentMode.CLASH_SQUAD && isUserCreated
+    val effectiveAllowedGuns: List<String>
+        get() = if (csAllGuns || csAllowedGuns.isEmpty()) FreeFireWeapons.ALL_GUNS else csAllowedGuns
+
+    val hasParticipantAndCredentials: Boolean
+        get() = joinedCount >= 2L && roomRevealed
+
+    val isWaitingForJoiner: Boolean
+        get() = isUserCreated &&
+            parsedMode == TournamentMode.CLASH_SQUAD &&
+            parsedStatus == TournamentStatus.UPCOMING &&
+            joinedCount < 2L
+
+    val isWaitingForHostCredentials: Boolean
+        get() = isUserCreated &&
+            parsedMode == TournamentMode.CLASH_SQUAD &&
+            parsedStatus == TournamentStatus.UPCOMING &&
+            joinedCount >= 2L &&
+            !roomRevealed
+
+    val isTimerStopped: Boolean
+        get() = !isUserCreated ||
+            parsedMode != TournamentMode.CLASH_SQUAD ||
+            parsedStatus != TournamentStatus.UPCOMING ||
+            hasParticipantAndCredentials
+
+    private fun timerAnchorMillis(): Long? = if (joinedCount >= 2L) {
+        (opponentJoinedAt ?: updatedAt ?: createdAt)?.toDate()?.time
+    } else {
+        createdAt?.toDate()?.time
+    }
+
+    fun remainingAutoCloseMillis(nowMillis: Long = System.currentTimeMillis()): Long {
+        if (isTimerStopped) return -1L
+        val anchorMs = timerAnchorMillis() ?: return CS_AUTO_CLOSE_MILLIS
+        return (CS_AUTO_CLOSE_MILLIS - (nowMillis - anchorMs)).coerceAtLeast(0L)
+    }
+
+    fun isAutoCloseExpired(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (isTimerStopped) return false
+        val anchorMs = timerAnchorMillis() ?: return false
+        return (nowMillis - anchorMs) >= CS_AUTO_CLOSE_MILLIS
+    }
+
+    fun isCancelledExpired(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (parsedStatus != TournamentStatus.CANCELLED) return false
+        val refTimeMs = cancelledAt?.toDate()?.time ?: updatedAt?.toDate()?.time ?: return false
+        return (nowMillis - refTimeMs) >= 120_000L
+    }
+
+    companion object {
+        const val CS_AUTO_CLOSE_MILLIS = 600_000L // 10 minutes
+
+        fun computeClashSquadCommission(entryFee: Long, commissionPercent: Long = 20L): Long =
+            (entryFee.coerceAtLeast(0L) * commissionPercent.coerceIn(0L, 50L)) / 100L
+
+        fun computeClashSquadWinnerPrize(entryFee: Long, commissionPercent: Long = 20L): Long {
+            val cleanEntry = entryFee.coerceAtLeast(0L)
+            if (cleanEntry <= 0L) return 0L
+            val twoSidePool = cleanEntry * 2L
+            val comm = computeClashSquadCommission(cleanEntry, commissionPercent)
+            return (twoSidePool - comm).coerceAtLeast(0L)
+        }
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class StaffEmailGrant(
+    @DocumentId val id: String = "",
+    val email: String = "",
+    val label: String = "",
+    val grantedBy: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+object FreeFireWeapons {
+    val ALL_GUNS: List<String> = listOf(
+        // Shotguns
+        "M1887", "M1014", "MAG-7", "SPAS12", "Trogon", "Charge Buster",
+        // SMGs
+        "MP40", "UMP", "MP5", "P90", "Vector", "Thompson", "MAC10", "Bizon",
+        // Assault Rifles
+        "AK47", "M4A1", "SCAR", "Groza", "XM8", "FAMAS", "AUG", "G36", "PARAFAL", "Kingfisher",
+        // Marksman & Snipers
+        "Woodpecker", "AC80", "SKS", "SVD", "AWM", "M82B", "Kar98k", "M24",
+        // Pistols & Support
+        "Desert Eagle", "M500", "USP", "G18", "M1873", "Mini Uzi",
+        // Utility & Throwables
+        "Gloo Wall", "Grenade", "Flashbang", "Smoke"
+    )
+
+    val ONE_TAP_PRESET: List<String> = listOf(
+        "M1887", "Desert Eagle", "Woodpecker", "AC80", "AWM", "Gloo Wall"
+    )
+
+    val SMG_SHOTGUN_PRESET: List<String> = listOf(
+        "M1887", "M1014", "MP40", "UMP", "Thompson", "Desert Eagle", "Gloo Wall"
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class RoomCredentials(
+    @DocumentId val id: String = "",
+    val roomId: String = "",
+    val roomPassword: String = "",
+    val note: String = "",
+    val updatedBy: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Registration(
+    @DocumentId val id: String = "",
+    val tournamentId: String = "",
+    val tournamentTitle: String = "",
+    val mode: String = "FULL_MAP",
+    val userId: String = "",
+    val inGameName: String = "",
+    val ffUid: String = "",
+    val slotNumber: Long = 1L,
+    val entryPaid: Long = 0L,
+    val kills: Long = 0L,
+    val killReward: Long = 0L,
+    val placementBonus: Long = 0L,
+    val totalPayout: Long = 0L,
+    val settled: Boolean = false,
+    val matchResultClaim: String = "",
+    val winningScreenshotBase64: String = "",
+    val historyScreenshotBase64: String = "",
+    val screenshotNote: String = "",
+    val screenshotSubmittedAt: Timestamp? = null,
+    @ServerTimestamp val joinedAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val parsedMode: TournamentMode get() = TournamentMode.from(mode)
+    val hasAnyProof: Boolean get() = winningScreenshotBase64.isNotBlank() || historyScreenshotBase64.isNotBlank()
+    val hasWinningScreenshot: Boolean get() = winningScreenshotBase64.isNotBlank() && historyScreenshotBase64.isNotBlank()
+    val hasWonClaim: Boolean get() = matchResultClaim == "WON" && hasWinningScreenshot
+    val hasLostClaim: Boolean get() = matchResultClaim == "LOST"
+    val hasSubmittedResult: Boolean get() = hasLostClaim || hasWinningScreenshot
+}
+
+@Keep
+@IgnoreExtraProperties
+data class WalletTransaction(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val userEmail: String = "",
+    val inGameName: String = "",
+    val ffUid: String = "",
+    val type: String = "DEPOSIT",
+    val amount: Long = 0L,
+    val status: String = "PENDING",
+    val upiId: String? = null,
+    val esewaId: String? = null,
+    val esewaName: String? = null,
+    val utrNumber: String? = null,
+    val tournamentId: String? = null,
+    val note: String = "",
+    val processedBy: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val parsedType: TransactionType get() = TransactionType.from(type)
+    val parsedStatus: TransactionStatus get() = TransactionStatus.from(status)
+    val effectiveEsewaId: String? get() = esewaId?.takeIf { it.isNotBlank() } ?: upiId?.takeIf { it.isNotBlank() }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CompletedMatch(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val mode: String = "FULL_MAP",
+    val mapName: String = "Bermuda",
+    val teamType: String = "SOLO",
+    val entryFee: Long = 0L,
+    val winningPrize: Long = 0L,
+    val totalDistributed: Long = 0L,
+    val joinedCount: Long = 0L,
+    val winnerUserId: String = "",
+    val winnerName: String = "",
+    val loserUserId: String = "",
+    val winnersSummary: String = "",
+    val participantIds: List<String> = emptyList(),
+    val playerPaid: Map<String, Long> = emptyMap(),
+    val playerPayouts: Map<String, Long> = emptyMap(),
+    @ServerTimestamp val completedAt: Timestamp? = null
+) {
+    val parsedMode: TournamentMode get() = TournamentMode.from(mode)
+
+    fun paidAmountFor(userId: String): Long =
+        (playerPaid[userId] ?: entryFee).coerceAtLeast(0L)
+
+    fun wonAmountFor(userId: String): Long =
+        (playerPayouts[userId] ?: if (winnerUserId == userId) winningPrize else 0L).coerceAtLeast(0L)
+}
+
+object DefaultPolicies {
+    const val FAIR_PLAY =
+        "1. Zero tolerance for hacks, scripts, panel tools, GFX aim assists, or modified APKs.\n" +
+        "2. Teaming in Solo/Duo or stream-sniping results in instant disqualification and prize forfeiture.\n" +
+        "3. Mobile players only unless a match explicitly allows emulators.\n" +
+        "4. Fake Screenshot Penalty (2-Strike Ban): Clash Squad winners must submit 2 genuine screenshots (Victory scoreboard + Game History). 1st fake claim = 24-Hour Temporary Ban + Wallet Deduction; 2nd fake claim = Permanent BAN + Wallet Deduction."
+
+    const val ROOM_RULES =
+        "1. Full Map rooms are created by Admin/Staff and verified/paid manually (no I Won/I Lost buttons). User-created Clash Squad (1v1/2v2/3v3/4v4) uses compulsory 'I Won' / 'I Lost' verification.\n" +
+        "2. Two-Phase 10-Min CS Timer: Timer 1 (10m) waits for an opponent to join. Once joined, Room ID/Password sharing unlocks for the Host and Timer 2 (10m) restarts for sharing credentials. If either 10-min phase expires, the room closes and refunds automatically. Once ID/Password is public, the timer stops and the room goes LIVE.\n" +
+        "3. Players must join using the exact Free Fire IGN & UID registered in their Fire8 profile.\n" +
+        "4. Once all winner coins are distributed, the active room is deleted from the app and saved permanently in Completed Matches."
+
+    const val COMMISSION =
+        "1. Full Map matches are checked manually by Staff/Admin to distribute kill rewards and Booyah winner prizes before archiving to Completed.\n" +
+        "2. Clash Squad winner prizes combine both players' entry pool minus platform fees automatically (e.g. ₹50 entry -> ₹90 Winner Prize).\n" +
+        "3. In Clash Squad, after Room ID & Password is public: Winner taps 'I Won' + uploads 2 proofs and Loser taps 'I Lost' -> prize credits automatically and the match moves to Completed.\n" +
+        "4. If BOTH players choose 'I Won', Staff checks proofs within 10 minutes, credits the true winner, issues a 1st-strike Temp Ban or 2nd-strike Permanent Ban + wallet penalty to the fake claimant, and archives the match to Completed."
+
+    const val WALLET =
+        "1. Deposits require scanning the Admin's eSewa QR code and submitting your eSewa transaction reference.\n" +
+        "2. Submitting fake deposit references or fake winning screenshots leads to wallet deduction and temporary (1st strike) or permanent (2nd strike) account ban.\n" +
+        "3. Withdrawals are processed exclusively from Winning Cash to your verified eSewa ID & Account Name.\n" +
+        "4. Play Cash (Deposits) can only be used for tournament entry fees; Winnings are withdrawable."
+
+    const val REFUND =
+        "1. If a user Clash Squad room fails to find an opponent in 10 mins, or the Host fails to share Room ID/Password within 10 mins after an opponent joins, 100% of entry coins are refunded and removed under 2 minutes.\n" +
+        "2. No refunds are issued once a player joins and Room ID/Password are shared before start.\n" +
+        "3. Fake winning proof forfeits prize claims and incurs wallet deduction + Temp Ban (1st) / Permanent Ban (2nd)."
+
+    const val PRIVACY =
+        "1. Fire8 authenticates securely using Google Sign-In (Gmail) via Jetpack Credential Manager.\n" +
+        "2. Your Free Fire IGN, FF UID, and Gmail are used solely for match slot verification, kill payouts, and eSewa wallet support.\n" +
+        "3. Only one account per player and device is permitted."
+}

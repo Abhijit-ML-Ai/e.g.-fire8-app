@@ -1,0 +1,295 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import com.example.R
+import com.example.data.firebase.signOut
+import com.example.data.model.AppConfig
+import com.example.data.model.UserProfile
+import com.example.data.model.UserRole
+import com.example.data.repository.ArenaRepository
+import com.example.ui.components.EditIdentityDialog
+import com.example.ui.components.RoleBadge
+import com.example.ui.theme.BorderSteel
+import com.example.ui.theme.CarbonSurface
+import com.example.ui.theme.CrimsonFire
+import com.example.ui.theme.EmeraldWin
+import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.SlateCard
+import com.example.ui.theme.SolarAmber
+import com.example.ui.theme.SolarGold
+import com.example.ui.theme.TacticalCyan
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+
+private data class PolicyItem(val title: String, val body: String)
+
+@Composable
+fun ProfileAndPoliciesScreen(
+    profile: UserProfile?,
+    appConfig: AppConfig,
+    onSaveIdentity: (String, String, String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    var showEditIdentity by remember { mutableStateOf(false) }
+    var expandedPolicyTitle by remember { mutableStateOf<String?>("Fair Play & Anti-Hack Policy") }
+
+    val policies = remember(appConfig) {
+        listOf(
+            PolicyItem("Fair Play & Anti-Hack Policy", appConfig.fairPlayPolicy),
+            PolicyItem("Custom Room & Match Rules", appConfig.roomRulesPolicy),
+            PolicyItem("Prize & Payout Policy", appConfig.commissionPolicy),
+            PolicyItem("Deposit & Withdrawal Policy", appConfig.walletPolicy),
+            PolicyItem("Refund & Cancellation Policy", appConfig.refundPolicy),
+            PolicyItem("Privacy Policy & Account Terms", appConfig.privacyPolicy)
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBg),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Text("PROFILE & POLICIES", style = MaterialTheme.typography.headlineMedium, color = SolarAmber)
+        }
+
+        // Player Card with IGN, FF UID, Gmail
+        if (profile != null) {
+            item {
+                Surface(
+                    color = SlateCard,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, BorderSteel),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Surface(
+                                    color = SolarAmber.copy(alpha = 0.16f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Person,
+                                        contentDescription = "Player Avatar",
+                                        tint = SolarAmber,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(profile.displayName.ifBlank { "Player" }, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                                    Text(profile.email, style = MaterialTheme.typography.bodySmall, color = TacticalCyan)
+                                }
+                            }
+                            val effectiveRole = if (profile.email.equals(ArenaRepository.BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)) {
+                                UserRole.ADMIN
+                            } else {
+                                profile.parsedRole
+                            }
+                            RoleBadge(effectiveRole)
+                        }
+
+                        Surface(
+                            color = CarbonSurface,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, BorderSteel),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                InfoRow("Free Fire IGN", profile.inGameName.ifBlank { "Not Set" })
+                                InfoRow("Free Fire UID", profile.ffUid.ifBlank { "Not Set" })
+                                InfoRow("Linked Gmail", profile.email)
+                            }
+                        }
+
+                        // Career Stats
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            StatBox("MATCHES", profile.matchesPlayed.toString(), SolarAmber, Modifier.weight(1f))
+                            StatBox("KILLS", profile.totalKills.toString(), CrimsonFire, Modifier.weight(1f))
+                            StatBox("EARNINGS", "₹${profile.totalEarnings}", EmeraldWin, Modifier.weight(1f))
+                        }
+
+                        Button(
+                            onClick = { showEditIdentity = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = ObsidianBg),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("edit_identity_button")
+                        ) {
+                            Icon(Icons.Default.Edit, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Edit Free Fire IGN & UID", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // All Policies Header
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Gavel, null, tint = SolarGold, modifier = Modifier.size(20.dp))
+                Text("ALL TOURNAMENT & PLATFORM POLICIES", style = MaterialTheme.typography.titleMedium, color = SolarGold)
+            }
+        }
+
+        items(policies, key = { it.title }) { policy ->
+            val expanded = expandedPolicyTitle == policy.title
+            Surface(
+                onClick = { expandedPolicyTitle = if (expanded) null else policy.title },
+                color = SlateCard,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, if (expanded) SolarAmber.copy(alpha = 0.6f) else BorderSteel),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = policy.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = "Toggle policy",
+                            tint = SolarAmber
+                        )
+                    }
+                    AnimatedVisibility(visible = expanded) {
+                        Text(
+                            text = policy.body,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(top = 10.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Button(
+                onClick = { signOut(credentialManager, scope) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CrimsonFire.copy(alpha = 0.16f),
+                    contentColor = CrimsonFire
+                ),
+                border = BorderStroke(1.dp, CrimsonFire.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("sign_out_button")
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ExitToApp, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.sign_out), fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+
+    if (showEditIdentity && profile != null) {
+        EditIdentityDialog(
+            initialDisplayName = profile.displayName,
+            initialIgn = profile.inGameName,
+            initialFfUid = profile.ffUid,
+            email = profile.email,
+            onDismiss = { showEditIdentity = false },
+            onSave = { name, ign, uid ->
+                onSaveIdentity(name, ign, uid)
+                showEditIdentity = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+        Text(value, style = MaterialTheme.typography.labelMedium, color = TextPrimary)
+    }
+}
+
+@Composable
+private fun StatBox(label: String, value: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+    Surface(
+        color = CarbonSurface,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, BorderSteel),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+            Text(value, style = MaterialTheme.typography.titleMedium, color = color, fontWeight = FontWeight.Bold)
+        }
+    }
+}

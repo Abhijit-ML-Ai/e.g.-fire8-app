@@ -1,0 +1,875 @@
+package com.example.ui.screens
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.data.model.AppConfig
+import com.example.data.model.UserProfile
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import com.example.data.model.Registration
+import com.example.data.model.StaffEmailGrant
+import com.example.data.model.Tournament
+import com.example.data.model.TransactionStatus
+import com.example.data.model.UiState
+import com.example.data.model.UserRole
+import com.example.data.model.WalletTransaction
+import com.example.ui.components.DisputesReviewContent
+import com.example.ui.components.EmptyArenaBox
+import com.example.ui.components.EsewaQrCard
+import com.example.ui.components.RoleBadge
+import com.example.ui.components.StatusBadge
+import com.example.ui.components.WalletApprovalQueueContent
+import com.example.ui.components.encodeUriToCompactQrBase64
+import com.example.ui.theme.BorderSteel
+import com.example.ui.theme.CarbonSurface
+import com.example.ui.theme.CrimsonFire
+import com.example.ui.theme.EmeraldWin
+import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.SlateCard
+import com.example.ui.theme.SolarAmber
+import com.example.ui.theme.SolarGold
+import com.example.ui.theme.TacticalCyan
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WarningYellow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AdminPanelScreen(
+    appConfig: AppConfig,
+    tournamentsState: UiState<List<Tournament>>,
+    allUsers: List<UserProfile>,
+    staffEmails: List<StaffEmailGrant>,
+    selectedRegistrations: List<Registration>,
+    isBusy: Boolean,
+    onSelectTournament: (String?) -> Unit,
+    onSaveConfig: (AppConfig) -> Unit,
+    onSetUserRole: (UserProfile, UserRole) -> Unit,
+    onToggleBan: (UserProfile, Boolean) -> Unit,
+    onAdjustWallet: (UserProfile, Long, Long) -> Unit,
+    onUpsertStaffEmail: (oldEmail: String?, newEmail: String, label: String) -> Unit,
+    onRemoveStaffEmail: (email: String) -> Unit,
+    onCreditFullWinnerPrize: (Tournament, Registration) -> Unit,
+    onPenalizeFakeScreenshot: (Tournament, Registration, Long, String) -> Unit,
+    allTransactions: List<WalletTransaction> = emptyList(),
+    onApproveDeposit: (WalletTransaction) -> Unit = {},
+    onRejectDeposit: (WalletTransaction, String) -> Unit = { _, _ -> },
+    onApproveWithdrawal: (WalletTransaction, String) -> Unit = { _, _ -> },
+    onRejectWithdrawal: (WalletTransaction, String) -> Unit = { _, _ -> }
+) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val allTournaments = (tournamentsState as? UiState.Success)?.data ?: emptyList()
+    val disputedCount = remember(allTournaments) { allTournaments.count { it.resultDisputed } }
+    val pendingWalletCount = remember(allTransactions) {
+        allTransactions.count { it.parsedStatus == TransactionStatus.PENDING }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBg)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text("ADMIN CONSOLE", style = MaterialTheme.typography.headlineMedium, color = CrimsonFire)
+            Text(
+                "Economics • Users & Staff • Wallet Queue • Disputes • Policies",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+        }
+
+        PrimaryScrollableTabRow(
+            selectedTabIndex = selectedTab,
+            containerColor = CarbonSurface,
+            contentColor = CrimsonFire,
+            edgePadding = 12.dp
+        ) {
+            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Economics") })
+            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Users (${allUsers.size})") })
+            Tab(
+                selected = selectedTab == 2,
+                onClick = { selectedTab = 2 },
+                text = { Text("Wallet ($pendingWalletCount)") },
+                modifier = Modifier.testTag("admin_wallet_tab")
+            )
+            Tab(
+                selected = selectedTab == 3,
+                onClick = { selectedTab = 3 },
+                text = { Text(if (disputedCount > 0) "Disputes ($disputedCount)" else "Disputes") },
+                modifier = Modifier.testTag("admin_disputes_tab")
+            )
+            Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Policies") })
+        }
+
+        when (selectedTab) {
+            0 -> EconomicsConfigTab(appConfig = appConfig, isBusy = isBusy, onSaveConfig = onSaveConfig)
+            1 -> UsersManagementTab(
+                allUsers = allUsers,
+                staffEmails = staffEmails,
+                isBusy = isBusy,
+                onSetUserRole = onSetUserRole,
+                onToggleBan = onToggleBan,
+                onAdjustWallet = onAdjustWallet,
+                onUpsertStaffEmail = onUpsertStaffEmail,
+                onRemoveStaffEmail = onRemoveStaffEmail
+            )
+            2 -> WalletApprovalQueueContent(
+                allTransactions = allTransactions,
+                isBusy = isBusy,
+                onApproveDeposit = onApproveDeposit,
+                onRejectDeposit = onRejectDeposit,
+                onApproveWithdrawal = onApproveWithdrawal,
+                onRejectWithdrawal = onRejectWithdrawal
+            )
+            3 -> DisputesReviewContent(
+                panelTitle = "ADMIN",
+                tournaments = allTournaments,
+                allUsers = allUsers,
+                selectedRegistrations = selectedRegistrations,
+                isBusy = isBusy,
+                onSelectTournament = onSelectTournament,
+                onCreditFullWinnerPrize = onCreditFullWinnerPrize,
+                onPenalizeFakeScreenshot = onPenalizeFakeScreenshot
+            )
+            4 -> PoliciesEditorTab(appConfig = appConfig, isBusy = isBusy, onSaveConfig = onSaveConfig)
+        }
+    }
+}
+
+@Composable
+private fun EconomicsConfigTab(
+    appConfig: AppConfig,
+    isBusy: Boolean,
+    onSaveConfig: (AppConfig) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var perKill by remember(appConfig) { mutableStateOf(appConfig.perKillReward.toString()) }
+    var commission by remember(appConfig) { mutableStateOf(appConfig.commissionPercent.toString()) }
+    var minDeposit by remember(appConfig) { mutableStateOf(appConfig.minDeposit.toString()) }
+    var minWithdraw by remember(appConfig) { mutableStateOf(appConfig.minWithdrawal.toString()) }
+    var esewaId by remember(appConfig) { mutableStateOf(appConfig.effectiveEsewaId) }
+    var esewaName by remember(appConfig) { mutableStateOf(appConfig.effectiveEsewaName) }
+    var esewaQrBase64 by remember(appConfig) { mutableStateOf(appConfig.esewaQrBase64) }
+    var qrError by remember { mutableStateOf<String?>(null) }
+    var announcement by remember(appConfig) { mutableStateOf(appConfig.announcement) }
+
+    val qrPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val encoded = withContext(Dispatchers.IO) {
+                encodeUriToCompactQrBase64(context, uri)
+            }
+            if (encoded != null) {
+                esewaQrBase64 = encoded
+                qrError = null
+            } else {
+                qrError = "Could not process QR image or file is too large. Choose a standard eSewa QR screenshot."
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Surface(
+                color = SlateCard,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, BorderSteel)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Match Economics & eSewa Wallet", style = MaterialTheme.typography.titleMedium, color = SolarAmber)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = perKill,
+                            onValueChange = { if (it.all { c -> c.isDigit() }) perKill = it },
+                            label = { Text("Per Kill (₹)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = commission,
+                            onValueChange = { if (it.all { c -> c.isDigit() }) commission = it },
+                            label = { Text("Commission (%)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = minDeposit,
+                            onValueChange = { if (it.all { c -> c.isDigit() }) minDeposit = it },
+                            label = { Text("Min Deposit (₹)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = minWithdraw,
+                            onValueChange = { if (it.all { c -> c.isDigit() }) minWithdraw = it },
+                            label = { Text("Min Withdraw (₹)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    OutlinedTextField(
+                        value = esewaId,
+                        onValueChange = { esewaId = it },
+                        label = { Text("Admin eSewa ID (Phone / Wallet)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = esewaName,
+                        onValueChange = { esewaName = it },
+                        label = { Text("eSewa Account Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    EsewaQrCard(
+                        esewaId = esewaId.ifBlank { "9800000000" },
+                        esewaName = esewaName.ifBlank { "Fire8 Esports" },
+                        qrBase64 = esewaQrBase64
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                qrError = null
+                                qrPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !isBusy,
+                            modifier = Modifier.weight(1f).testTag("upload_esewa_qr_button")
+                        ) {
+                            Icon(Icons.Default.QrCode2, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (esewaQrBase64.isBlank()) "Upload My eSewa QR" else "Change eSewa QR")
+                        }
+                        if (esewaQrBase64.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    esewaQrBase64 = ""
+                                    qrError = null
+                                },
+                                enabled = !isBusy,
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonFire),
+                                border = BorderStroke(1.dp, CrimsonFire.copy(alpha = 0.6f)),
+                                modifier = Modifier.testTag("clear_esewa_qr_button")
+                            ) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "Clear eSewa QR")
+                                Spacer(Modifier.width(4.dp))
+                                Text("Clear")
+                            }
+                        }
+                    }
+
+                    qrError?.let { msg ->
+                        Text(msg, style = MaterialTheme.typography.bodySmall, color = CrimsonFire)
+                    }
+
+                    OutlinedTextField(value = announcement, onValueChange = { announcement = it }, label = { Text("Arena Announcement Banner") }, modifier = Modifier.fillMaxWidth())
+
+                    Button(
+                        onClick = {
+                            val cleanId = esewaId.trim().ifBlank { "9800000000" }
+                            val cleanName = esewaName.trim().ifBlank { "Fire8 Esports" }
+                            onSaveConfig(
+                                appConfig.copy(
+                                    perKillReward = perKill.toLongOrNull() ?: 25L,
+                                    commissionPercent = (commission.toLongOrNull() ?: 20L).coerceIn(0L, 50L),
+                                    minDeposit = (minDeposit.toLongOrNull() ?: 30L).coerceAtLeast(1L),
+                                    minWithdrawal = (minWithdraw.toLongOrNull() ?: 200L).coerceAtLeast(1L),
+                                    esewaId = cleanId,
+                                    esewaAccountName = cleanName,
+                                    esewaQrBase64 = esewaQrBase64,
+                                    upiId = cleanId,
+                                    upiDisplayName = cleanName,
+                                    supportEmail = "",
+                                    announcement = announcement
+                                )
+                            )
+                        },
+                        enabled = !isBusy,
+                        colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = ObsidianBg),
+                        modifier = Modifier.fillMaxWidth().testTag("save_economics_button")
+                    ) {
+                        Text("Save Economics & eSewa", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsersManagementTab(
+    allUsers: List<UserProfile>,
+    staffEmails: List<StaffEmailGrant>,
+    isBusy: Boolean,
+    onSetUserRole: (UserProfile, UserRole) -> Unit,
+    onToggleBan: (UserProfile, Boolean) -> Unit,
+    onAdjustWallet: (UserProfile, Long, Long) -> Unit,
+    onUpsertStaffEmail: (oldEmail: String?, newEmail: String, label: String) -> Unit,
+    onRemoveStaffEmail: (email: String) -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    var bannedOnlyFilter by remember { mutableStateOf(false) }
+    var walletEditUser by remember { mutableStateOf<UserProfile?>(null) }
+    var showAddStaffDialog by remember { mutableStateOf(false) }
+    var editingStaffGrant by remember { mutableStateOf<StaffEmailGrant?>(null) }
+    val bannedCount = remember(allUsers) { allUsers.count { it.isEffectivelyBanned() } }
+
+    val mergedStaffList = remember(staffEmails, allUsers) {
+        val byEmail = linkedMapOf<String, StaffEmailGrant>()
+        staffEmails.forEach { grant ->
+            val key = grant.email.trim().lowercase()
+            if (key.isNotBlank()) byEmail[key] = grant
+        }
+        allUsers.filter { it.parsedRole == UserRole.STAFF && it.email.isNotBlank() }.forEach { user ->
+            val key = user.email.trim().lowercase()
+            if (!byEmail.containsKey(key)) {
+                byEmail[key] = StaffEmailGrant(
+                    id = key,
+                    email = key,
+                    label = user.inGameName.ifBlank { user.displayName }.ifBlank { "Staff" }
+                )
+            }
+        }
+        byEmail.values.toList()
+    }
+
+    val filtered = remember(allUsers, searchQuery, bannedOnlyFilter) {
+        val q = searchQuery.trim().lowercase()
+        allUsers.filter { user ->
+            val matchesBan = !bannedOnlyFilter || user.isEffectivelyBanned()
+            val matchesQuery = q.isEmpty() ||
+                user.inGameName.lowercase().contains(q) ||
+                user.ffUid.lowercase().contains(q) ||
+                user.email.lowercase().contains(q) ||
+                user.displayName.lowercase().contains(q)
+            matchesBan && matchesQuery
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Surface(
+                color = SlateCard,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Staff Gmail Access (${mergedStaffList.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TacticalCyan
+                            )
+                            Text(
+                                "Add or change any Staff member's Gmail. Signing in with a listed Gmail unlocks the Staff Panel.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { showAddStaffDialog = true },
+                            enabled = !isBusy,
+                            colors = ButtonDefaults.buttonColors(containerColor = TacticalCyan, contentColor = ObsidianBg),
+                            modifier = Modifier.testTag("add_staff_gmail_button")
+                        ) {
+                            Icon(Icons.Default.PersonAdd, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Add", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (mergedStaffList.isEmpty()) {
+                        Text(
+                            "No Staff Gmails assigned yet. Tap Add or promote a user below.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted
+                        )
+                    } else {
+                        mergedStaffList.forEach { grant ->
+                            Surface(
+                                color = CarbonSurface,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, BorderSteel),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            grant.label.ifBlank { "Staff Moderator" },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = TextPrimary
+                                        )
+                                        Text(
+                                            grant.email,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TacticalCyan
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        TextButton(
+                                            onClick = { editingStaffGrant = grant },
+                                            enabled = !isBusy,
+                                            modifier = Modifier.testTag("edit_staff_gmail_${grant.email}")
+                                        ) {
+                                            Icon(Icons.Default.Edit, contentDescription = "Change Gmail", tint = SolarAmber)
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Change", color = SolarAmber)
+                                        }
+                                        TextButton(
+                                            onClick = { onRemoveStaffEmail(grant.email) },
+                                            enabled = !isBusy,
+                                            modifier = Modifier.testTag("remove_staff_gmail_${grant.email}")
+                                        ) {
+                                            Text("Remove", color = CrimsonFire)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Search by IGN, FF UID, or Gmail") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !bannedOnlyFilter,
+                        onClick = { bannedOnlyFilter = false },
+                        label = { Text("All Users (${allUsers.size})") }
+                    )
+                    FilterChip(
+                        selected = bannedOnlyFilter,
+                        onClick = { bannedOnlyFilter = true },
+                        label = { Text("Banned ($bannedCount)") },
+                        modifier = Modifier.testTag("admin_filter_banned")
+                    )
+                }
+            }
+        }
+
+        items(filtered, key = { it.userId }) { user ->
+            val isTempBanned = user.isTemporaryBanActive()
+            val isPermBanned = user.isPermanentBan
+            val isBannedNow = isTempBanned || isPermBanned
+            Surface(
+                color = SlateCard,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(
+                    1.dp,
+                    when {
+                        isPermBanned -> CrimsonFire
+                        isTempBanned -> WarningYellow
+                        else -> BorderSteel
+                    }
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "IGN: ${user.inGameName.ifBlank { "Not Set" }} (${user.displayName})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = SolarAmber
+                            )
+                            Text("FF UID: ${user.ffUid.ifBlank { "Not Set" }}", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
+                            Text("Gmail: ${user.email}", style = MaterialTheme.typography.bodySmall, color = TacticalCyan)
+                        }
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            RoleBadge(user.parsedRole)
+                            if (isPermBanned) {
+                                StatusBadge("PERM BANNED (${user.banStrikes}/2)", CrimsonFire)
+                            } else if (isTempBanned) {
+                                val minsLeft = (user.remainingBanMillis() / 60_000L).coerceAtLeast(1L)
+                                val hrs = minsLeft / 60L
+                                val mins = minsLeft % 60L
+                                StatusBadge("TEMP BAN ${hrs}h ${mins}m", WarningYellow)
+                            } else if (user.banStrikes > 0L) {
+                                StatusBadge("STRIKE ${user.banStrikes}/2", WarningYellow)
+                            }
+                        }
+                    }
+
+                    if (isBannedNow && user.banReason.isNotBlank()) {
+                        Text(
+                            text = "Ban Reason: ${user.banReason}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isPermBanned) CrimsonFire else WarningYellow
+                        )
+                    }
+
+                    Text(
+                        "Play ₹${user.walletBalance} • Winning ₹${user.winningBalance} • Kills ${user.totalKills} • Matches ${user.matchesPlayed}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        UserRole.entries.forEach { role ->
+                            FilterChip(
+                                selected = user.parsedRole == role,
+                                onClick = { if (!isBusy && user.parsedRole != role) onSetUserRole(user, role) },
+                                label = { Text(role.label) }
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { walletEditUser = user }, enabled = !isBusy) {
+                            Text("Adjust Wallet", color = EmeraldWin)
+                        }
+                        if (user.parsedRole == UserRole.STAFF && user.email.isNotBlank()) {
+                            TextButton(
+                                onClick = {
+                                    editingStaffGrant = StaffEmailGrant(
+                                        id = user.email.trim().lowercase(),
+                                        email = user.email.trim().lowercase(),
+                                        label = user.inGameName.ifBlank { user.displayName }
+                                    )
+                                },
+                                enabled = !isBusy
+                            ) {
+                                Text("Change Gmail", color = TacticalCyan)
+                            }
+                        }
+                        if (user.banned) {
+                            Button(
+                                onClick = { onToggleBan(user, false) },
+                                enabled = !isBusy,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = EmeraldWin,
+                                    contentColor = ObsidianBg
+                                ),
+                                modifier = Modifier.testTag("remove_ban_${user.userId}")
+                            ) {
+                                Text("Remove Ban", fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            TextButton(onClick = { onToggleBan(user, true) }, enabled = !isBusy) {
+                                Text("Ban User", color = CrimsonFire)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddStaffDialog) {
+        StaffGmailEditorDialog(
+            initialEmail = "",
+            initialLabel = "",
+            isEditing = false,
+            onDismiss = { showAddStaffDialog = false },
+            onSave = { newEmail, label ->
+                onUpsertStaffEmail(null, newEmail, label)
+                showAddStaffDialog = false
+            }
+        )
+    }
+
+    editingStaffGrant?.let { grant ->
+        StaffGmailEditorDialog(
+            initialEmail = grant.email,
+            initialLabel = grant.label,
+            isEditing = true,
+            onDismiss = { editingStaffGrant = null },
+            onSave = { newEmail, label ->
+                onUpsertStaffEmail(grant.email, newEmail, label)
+                editingStaffGrant = null
+            }
+        )
+    }
+
+    walletEditUser?.let { target ->
+        var playText by remember(target) { mutableStateOf(target.walletBalance.toString()) }
+        var winText by remember(target) { mutableStateOf(target.winningBalance.toString()) }
+        AlertDialog(
+            onDismissRequest = { walletEditUser = null },
+            title = { Text("Adjust Wallet", style = MaterialTheme.typography.headlineSmall) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${target.inGameName.ifBlank { target.email }}", style = MaterialTheme.typography.titleSmall, color = SolarAmber)
+                    OutlinedTextField(
+                        value = playText,
+                        onValueChange = { if (it.all { c -> c.isDigit() }) playText = it },
+                        label = { Text("Play Cash (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = winText,
+                        onValueChange = { if (it.all { c -> c.isDigit() }) winText = it },
+                        label = { Text("Winning Cash (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onAdjustWallet(target, playText.toLongOrNull() ?: 0L, winText.toLongOrNull() ?: 0L)
+                        walletEditUser = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldWin, contentColor = ObsidianBg)
+                ) {
+                    Text("Apply", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { walletEditUser = null }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PoliciesEditorTab(
+    appConfig: AppConfig,
+    isBusy: Boolean,
+    onSaveConfig: (AppConfig) -> Unit
+) {
+    var fairPlay by remember(appConfig) { mutableStateOf(appConfig.fairPlayPolicy) }
+    var roomRules by remember(appConfig) { mutableStateOf(appConfig.roomRulesPolicy) }
+    var commission by remember(appConfig) { mutableStateOf(appConfig.commissionPolicy) }
+    var wallet by remember(appConfig) { mutableStateOf(appConfig.walletPolicy) }
+    var refund by remember(appConfig) { mutableStateOf(appConfig.refundPolicy) }
+    var privacy by remember(appConfig) { mutableStateOf(appConfig.privacyPolicy) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text(
+                "Edit all platform policies displayed to players in Profile & Policies.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted
+            )
+        }
+        item {
+            OutlinedTextField(value = fairPlay, onValueChange = { fairPlay = it }, label = { Text("1. Fair Play & Anti-Hack Policy") }, modifier = Modifier.fillMaxWidth())
+        }
+        item {
+            OutlinedTextField(value = roomRules, onValueChange = { roomRules = it }, label = { Text("2. Custom Room & Match Rules") }, modifier = Modifier.fillMaxWidth())
+        }
+        item {
+            OutlinedTextField(value = commission, onValueChange = { commission = it }, label = { Text("3. Kill Reward & 20% Commission Policy") }, modifier = Modifier.fillMaxWidth())
+        }
+        item {
+            OutlinedTextField(value = wallet, onValueChange = { wallet = it }, label = { Text("4. Deposit & Withdrawal Policy") }, modifier = Modifier.fillMaxWidth())
+        }
+        item {
+            OutlinedTextField(value = refund, onValueChange = { refund = it }, label = { Text("5. Refund & Cancellation Policy") }, modifier = Modifier.fillMaxWidth())
+        }
+        item {
+            OutlinedTextField(value = privacy, onValueChange = { privacy = it }, label = { Text("6. Privacy Policy & Account Terms") }, modifier = Modifier.fillMaxWidth())
+        }
+        item {
+            Button(
+                onClick = {
+                    onSaveConfig(
+                        appConfig.copy(
+                            fairPlayPolicy = fairPlay,
+                            roomRulesPolicy = roomRules,
+                            commissionPolicy = commission,
+                            walletPolicy = wallet,
+                            refundPolicy = refund,
+                            privacyPolicy = privacy
+                        )
+                    )
+                },
+                enabled = !isBusy,
+                colors = ButtonDefaults.buttonColors(containerColor = CrimsonFire, contentColor = TextPrimary),
+                modifier = Modifier.fillMaxWidth().testTag("save_policies_button")
+            ) {
+                Text("Publish All Policies", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StaffGmailEditorDialog(
+    initialEmail: String,
+    initialLabel: String,
+    isEditing: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (newEmail: String, label: String) -> Unit
+) {
+    var emailText by remember(initialEmail) { mutableStateOf(initialEmail) }
+    var labelText by remember(initialLabel) { mutableStateOf(initialLabel) }
+    val cleanEmail = emailText.trim().lowercase()
+    val isValid = cleanEmail.matches(Regex("^[^/\\s@]+@[^/\\s@]+\\.[^/\\s@]+$"))
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (isEditing) "Change Staff Gmail" else "Add Staff Gmail",
+                style = MaterialTheme.typography.headlineSmall
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (isEditing) {
+                        "Changing this Gmail revokes Staff Panel access from $initialEmail and grants it to the new Gmail."
+                    } else {
+                        "Enter the Google Gmail address that should open the Staff Panel on sign-in."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                OutlinedTextField(
+                    value = emailText,
+                    onValueChange = { if (it.length <= 150) emailText = it },
+                    label = { Text("Staff Gmail Address") },
+                    placeholder = { Text("staff@gmail.com") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("staff_gmail_input")
+                )
+                OutlinedTextField(
+                    value = labelText,
+                    onValueChange = { if (it.length <= 60) labelText = it },
+                    label = { Text("Staff Name / Label (Optional)") },
+                    placeholder = { Text("e.g. Room Host 1") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("staff_label_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(cleanEmail, labelText) },
+                enabled = isValid,
+                colors = ButtonDefaults.buttonColors(containerColor = TacticalCyan, contentColor = ObsidianBg),
+                modifier = Modifier.testTag("save_staff_gmail_button")
+            ) {
+                Text(if (isEditing) "Update Gmail" else "Grant Staff", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

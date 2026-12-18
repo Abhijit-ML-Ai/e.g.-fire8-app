@@ -1,0 +1,6 @@
+{
+  "name": "Fire8",
+  "description": "Fire8 Free Fire esports tournament platform with Full Map & Clash Squad custom rooms, eSewa QR deposits & withdrawals, manual kill scoring, staff panel, admin console, and policies.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
