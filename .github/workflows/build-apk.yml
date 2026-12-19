@@ -27,10 +27,22 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Restore google-services.json from GitHub Secret
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Restored app/google-services.json from secret."
+          elif [ -f app/google-services.json ]; then
+            echo "Using existing app/google-services.json in repo."
+          else
+            echo "ERROR: Missing app/google-services.json! Add GitHub Secret GOOGLE_SERVICES_JSON (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+
       - name: Verify project & Android SDK
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          ls -la
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ -x "$SDKMANAGER" ]; then
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
