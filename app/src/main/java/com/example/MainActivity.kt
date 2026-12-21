@@ -70,7 +70,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -86,6 +89,7 @@ import com.example.data.repository.ArenaRepository
 import com.example.util.LoginAgreementStore
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.CopyableCredentialRow
+import com.example.ui.components.MandatoryUpdateGateScreen
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.ArenaHomeScreen
 import com.example.ui.screens.AuthScreen
@@ -208,6 +212,7 @@ private fun ArenaShell(
     val profileState by vm.userProfile.collectAsStateWithLifecycle()
     val profile = (profileState as? UiState.Success)?.data
     val appConfig by vm.appConfig.collectAsStateWithLifecycle()
+    val isCheckingUpdate by vm.isCheckingUpdate.collectAsStateWithLifecycle()
     val tournamentsState by vm.tournaments.collectAsStateWithLifecycle()
     val completedMatchesState by vm.completedMatches.collectAsStateWithLifecycle()
     val myRegistrationsState by vm.myRegistrations.collectAsStateWithLifecycle()
@@ -223,6 +228,7 @@ private fun ArenaShell(
     val isBusy by vm.isBusy.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val showToast: (String) -> Unit = { msg ->
@@ -240,12 +246,23 @@ private fun ArenaShell(
     ) { /* handled gracefully; in-app alert dialog always works regardless */ }
 
     LaunchedEffect(Unit) {
+        vm.refreshAppConfig()
         RoomNotificationHelper.ensureChannel(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !RoomNotificationHelper.hasNotificationPermission(context)
         ) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    DisposableEffect(lifecycleOwner, vm) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.refreshAppConfig()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(profile?.userId) {
@@ -335,6 +352,31 @@ private fun ArenaShell(
             }
             add(ArenaTab.PROFILE)
         }
+    }
+
+    val updateAvailable = appConfig.isUpdateAvailableFor(
+        installedVersionCode = BuildConfig.VERSION_CODE.toLong(),
+        installedVersionName = BuildConfig.VERSION_NAME
+    )
+    val openUpdateUrl: (String) -> Unit = { rawUrl ->
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl))
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            showToast("Unable to open update link. Please check the URL.")
+        }
+    }
+
+    if (updateAvailable && appConfig.updateForceRequired && role != UserRole.ADMIN) {
+        MandatoryUpdateGateScreen(
+            appConfig = appConfig,
+            currentVersionName = BuildConfig.VERSION_NAME,
+            currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
+            isChecking = isCheckingUpdate,
+            onUpdateNow = openUpdateUrl,
+            onCheckAgain = { vm.refreshAppConfig() }
+        )
+        return
     }
 
     val currentTab = remember(currentTabName, visibleTabs) {
@@ -719,25 +761,18 @@ private fun ArenaShell(
         )
     }
 
-    val needsUpdate = appConfig.updateEnabled &&
-        appConfig.hasValidUpdateUrl &&
-        appConfig.latestVersionCode > BuildConfig.VERSION_CODE.toLong() &&
-        dismissedUpdateVersionCode != appConfig.latestVersionCode
+    val updateDismissKey = "${appConfig.latestVersionCode}_${appConfig.latestVersionName}"
+    val needsOptionalOrAdminDialog = updateAvailable &&
+        (appConfig.updateForceRequired || dismissedUpdateVersionCode != appConfig.latestVersionCode) &&
+        !(role == UserRole.ADMIN && dismissedUpdateVersionCode == appConfig.latestVersionCode)
 
-    if (needsUpdate) {
+    if (needsOptionalOrAdminDialog && updateDismissKey.isNotEmpty()) {
         AppUpdateDialog(
             appConfig = appConfig,
             currentVersionName = BuildConfig.VERSION_NAME,
             currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
             isAdmin = role == UserRole.ADMIN,
-            onUpdateNow = { url ->
-                try {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                    context.startActivity(intent)
-                } catch (_: Exception) {
-                    showToast("Unable to open update link. Please check the URL.")
-                }
-            },
+            onUpdateNow = openUpdateUrl,
             onDismiss = {
                 dismissedUpdateVersionCode = appConfig.latestVersionCode
             }

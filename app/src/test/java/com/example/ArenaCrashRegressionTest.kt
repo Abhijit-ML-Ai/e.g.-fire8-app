@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -230,7 +231,7 @@ class ArenaCrashRegressionTest {
                     appConfig = AppConfig(),
                     transactionsState = UiState.Success(txs),
                     isBusy = false,
-                    onDeposit = { _, _, _, _ -> },
+                    onDeposit = { _, _, _, _, _ -> },
                     onWithdraw = { _, _, _ -> },
                     onShowMessage = {}
                 )
@@ -432,7 +433,7 @@ class ArenaCrashRegressionTest {
                     appConfig = AppConfig(minDeposit = 30L, minWithdrawal = 200L),
                     transactionsState = UiState.Success(emptyList()),
                     isBusy = false,
-                    onDeposit = { amt, ref, _, _ ->
+                    onDeposit = { amt, ref, _, _, _ ->
                         depositedAmount = amt
                         depositedRef = ref
                     },
@@ -453,13 +454,15 @@ class ArenaCrashRegressionTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("deposit_validation_error").assertExists()
 
-        // Enter valid ref and submit
+        // Enter valid ref without payment proof screenshot -> blocked because proof is compulsory
         composeRule.onNodeWithTag("deposit_amount_input").performTextReplacement("120")
         composeRule.onNodeWithTag("deposit_utr_input").performTextInput("ESW12345")
         composeRule.onNodeWithTag("submit_deposit_button").performClick()
         composeRule.waitForIdle()
-        org.junit.Assert.assertEquals(120L, depositedAmount)
-        org.junit.Assert.assertEquals("ESW12345", depositedRef)
+        composeRule.onNodeWithTag("deposit_validation_error").assertExists()
+        org.junit.Assert.assertEquals(0L, depositedAmount)
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForIdle()
 
         // Open Withdraw -> tapping submit without eSewa ID shows validation error cleanly
         composeRule.onNodeWithTag("withdraw_button").performClick()
@@ -1018,6 +1021,55 @@ class ArenaCrashRegressionTest {
         composeRule.runOnIdle { isAdmin = true }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("app_update_later_button", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `AppConfig detects updates by code or versionName and normalizes missing https`() {
+        val cfgByNameOnly = AppConfig(
+            updateEnabled = true,
+            latestVersionCode = 2L,
+            latestVersionName = "v1.2",
+            updateForceRequired = true,
+            updateDownloadUrl = "github.com/Abhijit-ML-Ai/e.g.-fire8-app/releases/download/latest/Fire8.apk"
+        )
+        org.junit.Assert.assertTrue(cfgByNameOnly.hasValidUpdateUrl)
+        org.junit.Assert.assertTrue(cfgByNameOnly.normalizedUpdateDownloadUrl.startsWith("https://"))
+        org.junit.Assert.assertTrue(cfgByNameOnly.isUpdateAvailableFor(installedVersionCode = 2L, installedVersionName = "1.1"))
+        org.junit.Assert.assertFalse(cfgByNameOnly.isUpdateAvailableFor(installedVersionCode = 3L, installedVersionName = "1.2"))
+        org.junit.Assert.assertTrue(cfgByNameOnly.isUpdateAvailableFor(installedVersionCode = 1L, installedVersionName = "1.2"))
+    }
+
+    @Test
+    fun `MandatoryUpdateGateScreen renders blocking UI with Update Now and Check Again`() {
+        val cfg = AppConfig(
+            updateEnabled = true,
+            latestVersionCode = 3L,
+            latestVersionName = "1.2",
+            updateForceRequired = true,
+            updateDownloadUrl = AppConfig.OFFICIAL_APK_URL,
+            updateMessage = "Please update Fire8 to continue."
+        )
+        var openedUrl = ""
+        var rechecked = false
+        composeRule.setContent {
+            LigaArenaTheme {
+                com.example.ui.components.MandatoryUpdateGateScreen(
+                    appConfig = cfg,
+                    currentVersionName = "1.1",
+                    currentVersionCode = 2L,
+                    isChecking = false,
+                    onUpdateNow = { openedUrl = it },
+                    onCheckAgain = { rechecked = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mandatory_update_gate", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("app_update_later_button", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("mandatory_update_now_button", useUnmergedTree = true).performScrollTo().performClick()
+        composeRule.onNodeWithTag("mandatory_update_recheck_button", useUnmergedTree = true).performScrollTo().performClick()
+        org.junit.Assert.assertEquals(AppConfig.OFFICIAL_APK_URL, openedUrl)
+        org.junit.Assert.assertTrue(rechecked)
     }
 }
 

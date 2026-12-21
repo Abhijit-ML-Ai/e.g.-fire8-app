@@ -1,0 +1,16 @@
+{
+  "appName": "Fire8",
+  "versionName": "1.2",
+  "versionCode": 3,
+  "apkUrl": "https://github.com/Abhijit-ML-Ai/e.g.-fire8-app/releases/download/latest/Fire8.apk",
+  "updatedAt": "2026-12-21",
+  "minAndroid": "Android 7.0+",
+  "packageId": "com.aistudio.ligaarena.k7m2px",
+  "supportEmail": "abhijeetgaming804@gmail.com",
+  "releaseNotes": [
+    "Mandatory Force Update gate: published updates now block older versions on launch until updated",
+    "Verification History formatted tables with Verifier Summary counts, rupee totals, and tap-to-filter",
+    "Compulsory deposit payment proof upload and Admin-only dispute ticket delete option",
+    "Agreement & Digital Signature login gate, Refer & Earn bonuses, and live server update sync"
+  ]
+}

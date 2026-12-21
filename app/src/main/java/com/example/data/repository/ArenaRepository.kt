@@ -26,6 +26,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -190,6 +191,11 @@ class ArenaRepository(
                 "walletPolicy" to DefaultPolicies.WALLET,
                 "refundPolicy" to DefaultPolicies.REFUND,
                 "privacyPolicy" to DefaultPolicies.PRIVACY,
+                "updateEnabled" to false,
+                "latestVersionCode" to 3L,
+                "latestVersionName" to "1.2",
+                "updateForceRequired" to true,
+                "updateDownloadUrl" to AppConfig.OFFICIAL_APK_URL,
                 "updatedBy" to uid,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -238,6 +244,27 @@ class ArenaRepository(
                     AppConfig()
                 }
             }
+
+    suspend fun fetchAppConfigFromServer(): Result<AppConfig> {
+        val path = "app_config/settings"
+        return try {
+            val snap = db.collection("app_config").document("settings")
+                .get(Source.SERVER)
+                .await()
+            val cfg = if (snap.exists()) {
+                snap.toObject(AppConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: AppConfig()
+            } else {
+                AppConfig()
+            }
+            Result.success(cfg)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
 
     fun observeTournaments(): Flow<List<Tournament>> =
         db.collection("tournaments")
@@ -2540,7 +2567,7 @@ class ArenaRepository(
                 "latestVersionCode" to config.latestVersionCode.coerceIn(1L, 1000000L),
                 "latestVersionName" to config.latestVersionName.trim().ifBlank { "1.0" }.take(40),
                 "updateForceRequired" to config.updateForceRequired,
-                "updateDownloadUrl" to config.updateDownloadUrl.trim().take(500),
+                "updateDownloadUrl" to config.normalizedUpdateDownloadUrl.take(500),
                 "updateMessage" to config.updateMessage.trim().take(500),
                 "updatedBy" to uid,
                 "updatedAt" to FieldValue.serverTimestamp()

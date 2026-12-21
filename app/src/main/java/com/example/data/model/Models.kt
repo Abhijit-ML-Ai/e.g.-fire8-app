@@ -183,21 +183,65 @@ data class AppConfig(
     val refundPolicy: String = DefaultPolicies.REFUND,
     val privacyPolicy: String = DefaultPolicies.PRIVACY,
     val updateEnabled: Boolean = false,
-    val latestVersionCode: Long = 2L,
-    val latestVersionName: String = "1.1",
-    val updateForceRequired: Boolean = false,
+    val latestVersionCode: Long = 3L,
+    val latestVersionName: String = "1.2",
+    val updateForceRequired: Boolean = true,
     val updateDownloadUrl: String = "",
-    val updateMessage: String = "A newer version of Fire8 is available with agreement signature login, referral bonuses, and improved dispute support.",
+    val updateMessage: String = "A new version of Fire8 is available with mandatory security updates, verification history tables, and improved update checks.",
     val updatedBy: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val effectiveEsewaId: String get() = esewaId.ifBlank { upiId }
     val effectiveEsewaName: String get() = esewaAccountName.ifBlank { upiDisplayName }
+
+    val normalizedUpdateDownloadUrl: String
+        get() {
+            val cleaned = updateDownloadUrl.trim().trim('"', '\'')
+            if (cleaned.isEmpty()) return ""
+            val lower = cleaned.lowercase()
+            return if (lower.startsWith("https://") || lower.startsWith("http://")) {
+                cleaned
+            } else if (cleaned.contains(".") && !cleaned.contains(" ")) {
+                "https://$cleaned"
+            } else {
+                cleaned
+            }
+        }
+
     val hasValidUpdateUrl: Boolean
         get() {
-            val u = updateDownloadUrl.trim().lowercase()
-            return u.startsWith("https://") || u.startsWith("http://")
+            val u = normalizedUpdateDownloadUrl.lowercase()
+            return (u.startsWith("https://") || u.startsWith("http://")) && u.contains(".")
         }
+
+    fun isUpdateAvailableFor(installedVersionCode: Long, installedVersionName: String): Boolean {
+        if (!updateEnabled || !hasValidUpdateUrl) return false
+        if (latestVersionCode > installedVersionCode) return true
+        return compareVersionNames(latestVersionName, installedVersionName) > 0
+    }
+
+    companion object {
+        const val OFFICIAL_APK_URL = "https://github.com/Abhijit-ML-Ai/e.g.-fire8-app/releases/download/latest/Fire8.apk"
+
+        fun compareVersionNames(remote: String, local: String): Int {
+            fun parseSegments(raw: String): List<Long> {
+                val stripped = raw.trim().removePrefix("v").removePrefix("V")
+                if (stripped.isEmpty()) return emptyList()
+                return stripped.split('.', '-', '_')
+                    .mapNotNull { part -> part.takeWhile { it.isDigit() }.toLongOrNull() }
+            }
+            val r = parseSegments(remote)
+            val l = parseSegments(local)
+            if (r.isEmpty() || l.isEmpty()) return 0
+            val maxLen = maxOf(r.size, l.size)
+            for (i in 0 until maxLen) {
+                val rv = r.getOrElse(i) { 0L }
+                val lv = l.getOrElse(i) { 0L }
+                if (rv != lv) return rv.compareTo(lv)
+            }
+            return 0
+        }
+    }
 }
 
 @Keep

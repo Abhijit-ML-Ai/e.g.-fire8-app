@@ -954,16 +954,40 @@ private fun AppUpdateControlTab(
     isBusy: Boolean,
     onSaveConfig: (AppConfig) -> Unit
 ) {
-    var updateEnabled by remember(appConfig) { mutableStateOf(appConfig.updateEnabled) }
-    var forceRequired by remember(appConfig) { mutableStateOf(appConfig.updateForceRequired) }
-    var versionCodeText by remember(appConfig) { mutableStateOf(appConfig.latestVersionCode.toString()) }
-    var versionNameText by remember(appConfig) { mutableStateOf(appConfig.latestVersionName) }
-    var downloadUrl by remember(appConfig) { mutableStateOf(appConfig.updateDownloadUrl) }
-    var updateMessage by remember(appConfig) { mutableStateOf(appConfig.updateMessage) }
+    val configKey = remember(
+        appConfig.updatedAt,
+        appConfig.updateEnabled,
+        appConfig.latestVersionCode,
+        appConfig.latestVersionName,
+        appConfig.updateForceRequired,
+        appConfig.updateDownloadUrl
+    ) { "${appConfig.updatedAt?.seconds ?: 0L}_${appConfig.latestVersionCode}_${appConfig.updateEnabled}" }
 
-    val parsedCode = (versionCodeText.toLongOrNull() ?: 1L).coerceIn(1L, 1000000L)
-    val cleanUrl = downloadUrl.trim()
-    val urlLooksValid = cleanUrl.isEmpty() || cleanUrl.startsWith("https://", ignoreCase = true) || cleanUrl.startsWith("http://", ignoreCase = true)
+    var updateEnabled by remember(configKey) { mutableStateOf(appConfig.updateEnabled) }
+    var forceRequired by remember(configKey) { mutableStateOf(appConfig.updateForceRequired) }
+    var versionCodeText by remember(configKey) { mutableStateOf(appConfig.latestVersionCode.toString()) }
+    var versionNameText by remember(configKey) { mutableStateOf(appConfig.latestVersionName) }
+    var downloadUrl by remember(configKey) {
+        mutableStateOf(appConfig.updateDownloadUrl.ifBlank { AppConfig.OFFICIAL_APK_URL })
+    }
+    var updateMessage by remember(configKey) { mutableStateOf(appConfig.updateMessage) }
+
+    val installedCode = BuildConfig.VERSION_CODE.toLong()
+    val installedName = BuildConfig.VERSION_NAME
+    val parsedCode = (versionCodeText.toLongOrNull() ?: installedCode).coerceIn(1L, 1000000L)
+    val previewConfig = remember(updateEnabled, forceRequired, parsedCode, versionNameText, downloadUrl, updateMessage) {
+        appConfig.copy(
+            updateEnabled = updateEnabled,
+            updateForceRequired = forceRequired,
+            latestVersionCode = parsedCode,
+            latestVersionName = versionNameText.trim().ifBlank { installedName },
+            updateDownloadUrl = downloadUrl.trim(),
+            updateMessage = updateMessage.trim()
+        )
+    }
+    val cleanUrl = previewConfig.normalizedUpdateDownloadUrl
+    val urlLooksValid = cleanUrl.isEmpty() || previewConfig.hasValidUpdateUrl
+    val willTriggerCurrentBuild = previewConfig.isUpdateAvailableFor(installedCode, installedName)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -991,7 +1015,7 @@ private fun AppUpdateControlTab(
                         Column {
                             Text("Admin App Update Control", style = MaterialTheme.typography.titleMedium, color = SolarAmber)
                             Text(
-                                "Installed Build: v${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})",
+                                "This Phone Build: v$installedName (Code $installedCode)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TacticalCyan
                             )
@@ -1005,11 +1029,16 @@ private fun AppUpdateControlTab(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Enable App Update Prompt", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                            Text("Users on older builds see an automatic Update dialog on open.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text("Shows update screen immediately when old users open Fire8.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                         Switch(
                             checked = updateEnabled,
-                            onCheckedChange = { updateEnabled = it },
+                            onCheckedChange = { enabled ->
+                                updateEnabled = enabled
+                                if (enabled && !forceRequired) {
+                                    forceRequired = true
+                                }
+                            },
                             modifier = Modifier.testTag("admin_update_enabled_switch")
                         )
                     }
@@ -1020,8 +1049,8 @@ private fun AppUpdateControlTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Force Update (Required)", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                            Text("Blocks older versions until user taps Update Now (Admin can bypass).", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text("Force Update (Must Update First)", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                            Text("Blocks opening the app until updated. Only Admin can dismiss.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                         Switch(
                             checked = forceRequired,
@@ -1045,7 +1074,7 @@ private fun AppUpdateControlTab(
                             value = versionNameText,
                             onValueChange = { if (it.length <= 40) versionNameText = it },
                             label = { Text("Version Name") },
-                            placeholder = { Text("e.g. 1.1") },
+                            placeholder = { Text("e.g. 1.2") },
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)
@@ -1053,11 +1082,45 @@ private fun AppUpdateControlTab(
                         )
                     }
 
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val nextCode = maxOf(installedCode, parsedCode) + 1L
+                                versionCodeText = nextCode.toString()
+                                val parts = versionNameText.trim().removePrefix("v").removePrefix("V").split(".")
+                                val major = parts.getOrNull(0)?.toIntOrNull() ?: 1
+                                val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                                versionNameText = "$major.${minor + 1}"
+                                updateEnabled = true
+                                forceRequired = true
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = TacticalCyan.copy(alpha = 0.2f),
+                                contentColor = TacticalCyan
+                            ),
+                            border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.55f)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Next Build (+1)", fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = { downloadUrl = AppConfig.OFFICIAL_APK_URL },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = EmeraldWin.copy(alpha = 0.18f),
+                                contentColor = EmeraldWin
+                            ),
+                            border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.55f)),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Official APK Link", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
                     OutlinedTextField(
                         value = downloadUrl,
                         onValueChange = { if (it.length <= 500) downloadUrl = it },
                         label = { Text("Latest APK Download Link (https://...)") },
-                        placeholder = { Text("https://your-site.com/fire8-latest.apk") },
+                        placeholder = { Text(AppConfig.OFFICIAL_APK_URL) },
                         singleLine = true,
                         isError = !urlLooksValid,
                         modifier = Modifier
@@ -1066,7 +1129,7 @@ private fun AppUpdateControlTab(
                     )
                     if (!urlLooksValid) {
                         Text(
-                            "Enter a valid link starting with https:// or http://",
+                            "Enter a valid link (e.g. https://github.com/.../Fire8.apk)",
                             style = MaterialTheme.typography.labelSmall,
                             color = CrimsonFire
                         )
@@ -1081,32 +1144,37 @@ private fun AppUpdateControlTab(
                             .testTag("admin_update_message_input")
                     )
 
+                    val statusColor = when {
+                        !updateEnabled -> TextSecondary
+                        !willTriggerCurrentBuild -> SolarAmber
+                        forceRequired -> EmeraldWin
+                        else -> TacticalCyan
+                    }
+                    val statusText = when {
+                        !updateEnabled -> "Update prompt is OFF. Turn ON Enable App Update Prompt to notify older devices."
+                        cleanUrl.isBlank() || !urlLooksValid -> "Paste a valid APK download link before publishing."
+                        !willTriggerCurrentBuild -> "Heads up: Latest Code ($parsedCode) / Version (${versionNameText.trim()}) is NOT newer than this phone (v$installedName / Code $installedCode). Users on Code $installedCode or newer won't be blocked — tap Next Build (+1) if you want to block them too."
+                        forceRequired -> "LIVE FORCE UPDATE: Every device below v${versionNameText.trim()} (Code $parsedCode) will be blocked on open until they update first."
+                        else -> "Optional update: Users below v${versionNameText.trim()} (Code $parsedCode) will see Update / Later."
+                    }
+
                     Surface(
                         color = CarbonSurface,
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, BorderSteel),
+                        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.55f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "How updates reach other devices: Upload your new APK (higher versionCode) to your website or drive link, paste the link above, set Latest Version Code higher than the old app, switch Enable ON, and tap Publish. Every player opening the old app will immediately get the Update Now prompt.",
+                            text = statusText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary,
+                            color = statusColor,
                             modifier = Modifier.padding(10.dp)
                         )
                     }
 
                     Button(
                         onClick = {
-                            onSaveConfig(
-                                appConfig.copy(
-                                    updateEnabled = updateEnabled,
-                                    updateForceRequired = forceRequired,
-                                    latestVersionCode = parsedCode,
-                                    latestVersionName = versionNameText.trim().ifBlank { "1.0" },
-                                    updateDownloadUrl = cleanUrl,
-                                    updateMessage = updateMessage.trim()
-                                )
-                            )
+                            onSaveConfig(previewConfig.copy(updateDownloadUrl = cleanUrl))
                         },
                         enabled = !isBusy && urlLooksValid && (!updateEnabled || cleanUrl.isNotBlank()),
                         colors = ButtonDefaults.buttonColors(

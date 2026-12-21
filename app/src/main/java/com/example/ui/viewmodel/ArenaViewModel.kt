@@ -88,17 +88,49 @@ class ArenaViewModel(
             .toUiState("ArenaVM", "Failed to load user profile")
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
+    private val _serverAppConfig = MutableStateFlow<AppConfig?>(null)
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
     val appConfig: StateFlow<AppConfig> =
-        repository.observeAppConfig()
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                Log.w("ArenaVM", "Config fallback to defaults", firestoreError ?: error)
-                emit(AppConfig())
+        combine(
+            repository.observeAppConfig()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w("ArenaVM", "Config fallback to defaults", firestoreError ?: error)
+                    emit(AppConfig())
+                },
+            _serverAppConfig
+        ) { live, fresh ->
+            when {
+                fresh == null -> live
+                live.updatedAt == null && fresh.updatedAt != null -> fresh
+                fresh.updatedAt != null && live.updatedAt != null &&
+                    fresh.updatedAt.toDate().time >= live.updatedAt.toDate().time -> fresh
+                else -> live
             }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AppConfig())
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AppConfig())
+
+    fun refreshAppConfig(onResult: ((Boolean) -> Unit)? = null) {
+        viewModelScope.launch {
+            _isCheckingUpdate.value = true
+            try {
+                val res = repository.fetchAppConfigFromServer()
+                res.onSuccess { cfg ->
+                    _serverAppConfig.value = cfg
+                    onResult?.invoke(true)
+                }.onFailure {
+                    onResult?.invoke(false)
+                }
+            } finally {
+                _isCheckingUpdate.value = false
+            }
+        }
+    }
 
     private val autoClosingIds = mutableSetOf<String>()
 
