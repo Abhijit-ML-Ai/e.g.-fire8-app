@@ -83,12 +83,14 @@ import com.example.ui.components.CreateUserClashSquadDialog
 import com.example.ui.components.CreatorRoomCredentialsDialog
 import com.example.ui.components.EditIdentityDialog
 import com.example.ui.components.EmptyArenaBox
+import com.example.ui.components.FullMapSlotSheet
 import com.example.ui.components.ManageUserClashSquadDialog
 import com.example.ui.components.ModeBadge
 import com.example.ui.components.PlayerIdentityPill
 import com.example.ui.components.TournamentStatusBadge
 import com.example.ui.components.WinningScreenshotUploadDialog
 import com.example.ui.components.decodeQrBase64
+import com.example.util.NepalTimeHelper
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CarbonSurface
 import com.example.ui.theme.CrimsonFire
@@ -157,7 +159,9 @@ fun ArenaHomeScreen(
     onSubmitMatchLoss: (tournamentId: String) -> Unit,
     onSaveIdentity: (String, String, String) -> Unit,
     onNavigateToWallet: () -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    autoOpenTournamentId: String? = null,
+    onAutoOpenConsumed: () -> Unit = {}
 ) {
     var modeFilter by remember { mutableStateOf<TournamentMode?>(null) }
     var statusFilter by remember { mutableStateOf<TournamentStatus?>(null) }
@@ -177,6 +181,17 @@ fun ArenaHomeScreen(
         while (true) {
             delay(1000L)
             value = System.currentTimeMillis()
+        }
+    }
+
+    LaunchedEffect(autoOpenTournamentId, tournamentsState) {
+        val targetId = autoOpenTournamentId ?: return@LaunchedEffect
+        val tourList = (tournamentsState as? UiState.Success)?.data ?: return@LaunchedEffect
+        val target = tourList.firstOrNull { it.id == targetId }
+        if (target != null) {
+            onSelectTournament(target.id)
+            detailTournament = target
+            onAutoOpenConsumed()
         }
     }
 
@@ -205,6 +220,12 @@ fun ArenaHomeScreen(
                         text = "Free Fire Custom Tournaments",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
+                    )
+                    Text(
+                        text = "Nepal Time: ${NepalTimeHelper.currentNepalClock(nowMs)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TacticalCyan,
+                        modifier = Modifier.testTag("home_nepal_clock")
                     )
                 }
                 Surface(
@@ -792,14 +813,40 @@ private fun TournamentCard(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Metrics Grid (Entry Fee, Winner Prize, Slots) — commission hidden from users
+                // Metrics Grid (Winner Prize, Entry Fee, Slots, and right-side Per Kill for Full Map)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    MetricChip(label = "WINNER PRIZE", value = "₹${tournament.winningPrize}", color = SolarGold)
-                    MetricChip(label = "ENTRY FEE", value = if (tournament.entryFee == 0L) "FREE" else "₹${tournament.entryFee}", color = TacticalCyan)
-                    MetricChip(label = "SLOTS", value = "${tournament.joinedCount}/${tournament.maxSlots}", color = EmeraldWin)
+                    val showPerKill = tournament.parsedMode == TournamentMode.FULL_MAP && tournament.perKillReward > 0L
+                    MetricChip(
+                        label = "WIN PRIZE",
+                        value = "₹${tournament.winningPrize}",
+                        color = SolarGold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricChip(
+                        label = "ENTRY",
+                        value = if (tournament.entryFee == 0L) "FREE" else "₹${tournament.entryFee}",
+                        color = TacticalCyan,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricChip(
+                        label = "SLOTS",
+                        value = "${tournament.joinedCount}/${tournament.maxSlots}",
+                        color = EmeraldWin,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (showPerKill) {
+                        MetricChip(
+                            label = "PER KILL",
+                            value = "₹${tournament.perKillReward}",
+                            color = CrimsonFire,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("per_kill_badge_${tournament.id}")
+                        )
+                    }
                 }
                 if (tournament.parsedMode == TournamentMode.CLASH_SQUAD) {
                     val ammoText = if (!tournament.csLimitedAmmo) "Unlimited Ammo" else "Limited Ammo"
@@ -864,7 +911,7 @@ private fun TournamentCard(
                             )
                         }
                     }
-                } else if (tournament.isUserCreated && tournament.parsedMode == TournamentMode.CLASH_SQUAD && tournament.parsedStatus == TournamentStatus.LIVE) {
+                } else if (tournament.parsedMode == TournamentMode.CLASH_SQUAD && tournament.roomRevealed && tournament.parsedStatus == TournamentStatus.LIVE) {
                     Surface(
                         color = EmeraldWin.copy(alpha = 0.12f),
                         shape = RoundedCornerShape(8.dp),
@@ -957,7 +1004,7 @@ private fun TournamentCard(
                             if (tournament.parsedMode == TournamentMode.CLASH_SQUAD) {
                                 "Details & ID/Password"
                             } else {
-                                "Details & Roster"
+                                "Details & Slot Sheet"
                             }
                         )
                     }
@@ -1139,18 +1186,37 @@ private fun TournamentCard(
 }
 
 @Composable
-private fun MetricChip(label: String, value: String, color: Color) {
+private fun MetricChip(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
     Surface(
         color = CarbonSurface,
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, BorderSteel)
+        border = BorderStroke(1.dp, BorderSteel),
+        modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = TextMuted)
-            Text(value, style = MaterialTheme.typography.titleMedium, color = color, fontWeight = FontWeight.Bold)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                color = color,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1247,17 +1313,58 @@ private fun TournamentDetailDialog(
                     }
                 }
 
-                // Match Prize Summary (Commission hidden from users)
+                // Match Prize Summary (Commission hidden from users; Per Kill shown on right for Full Map)
                 Surface(
                     color = CarbonSurface,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, BorderSteel)
+                    border = BorderStroke(1.dp, BorderSteel),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Match Entry & Winner Prize", style = MaterialTheme.typography.titleSmall, color = SolarGold)
-                        Text("• Entry Fee: ₹${tournament.entryFee}", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
-                        Text("• Winner / Booyah Prize: ₹${tournament.winningPrize}", style = MaterialTheme.typography.bodySmall, color = EmeraldWin)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Match Entry & Winner Prize", style = MaterialTheme.typography.titleSmall, color = SolarGold)
+                            Text("• Entry Fee: ₹${tournament.entryFee}", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                            Text("• Winner / Booyah Prize: ₹${tournament.winningPrize}", style = MaterialTheme.typography.bodySmall, color = EmeraldWin)
+                        }
+                        if (tournament.parsedMode == TournamentMode.FULL_MAP && tournament.perKillReward > 0L) {
+                            Surface(
+                                color = CrimsonFire.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, CrimsonFire.copy(alpha = 0.65f)),
+                                modifier = Modifier.testTag("detail_per_kill_badge_${tournament.id}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text("PER KILL", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                    Text(
+                                        "₹${tournament.perKillReward}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = CrimsonFire,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
                     }
+                }
+
+                if (tournament.parsedMode == TournamentMode.FULL_MAP) {
+                    FullMapSlotSheet(
+                        tournament = tournament,
+                        mySlotNumber = myRegistration?.slotNumber,
+                        myInGameName = myRegistration?.inGameName
+                    )
                 }
 
                 if (tournament.parsedMode == TournamentMode.CLASH_SQUAD) {
@@ -1470,41 +1577,38 @@ private fun TournamentDetailDialog(
                     }
                 }
 
-                HorizontalDivider(color = BorderSteel)
-
-                // Privacy-preserving room slots info (no other player PII or payouts revealed)
-                Text(
-                    text = if (tournament.parsedMode == TournamentMode.CLASH_SQUAD) {
-                        "Room Slots & Privacy (${tournament.joinedCount}/${tournament.maxSlots})"
-                    } else {
-                        "Joined Slots (${tournament.joinedCount}/${tournament.maxSlots})"
-                    },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary
-                )
-                Surface(
-                    color = CarbonSurface,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, BorderSteel),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("private_roster_notice")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                if (tournament.parsedMode != TournamentMode.FULL_MAP) {
+                    HorizontalDivider(color = BorderSteel)
+                    // Privacy-preserving Clash Squad room slots info (no other player PII or payouts revealed)
+                    Text(
+                        text = "Room Slots & Privacy (${tournament.joinedCount}/${tournament.maxSlots})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary
+                    )
+                    Surface(
+                        color = CarbonSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, BorderSteel),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("private_roster_notice")
                     ) {
-                        Text(
-                            text = "${tournament.joinedCount}/${tournament.maxSlots} Slots Filled • Other players' IGN, UID & match history are kept private.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                        if (myRegistration != null) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             Text(
-                                text = "Your Slot #${myRegistration.slotNumber} • Paid: ₹${myRegistration.entryPaid}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TacticalCyan
+                                text = "${tournament.joinedCount}/${tournament.maxSlots} Slots Filled • Other players' IGN, UID & match history are kept private.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
                             )
+                            if (myRegistration != null) {
+                                Text(
+                                    text = "Your Slot #${myRegistration.slotNumber} • Paid: ₹${myRegistration.entryPaid}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TacticalCyan
+                                )
+                            }
                         }
                     }
                 }

@@ -176,6 +176,7 @@ class ArenaRepository(
                 "commissionPercent" to 20L,
                 "minDeposit" to 30L,
                 "minWithdrawal" to 200L,
+                "referralBonus" to 10L,
                 "upiId" to "9800000000",
                 "upiDisplayName" to "Fire8 Esports",
                 "esewaId" to "9800000000",
@@ -398,7 +399,7 @@ class ArenaRepository(
     suspend fun joinTournament(
         tournament: Tournament,
         profile: UserProfile
-    ): Result<Unit> {
+    ): Result<Long> {
         if (!profile.hasCompleteGameIdentity) {
             return Result.failure(IllegalArgumentException("Set your Free Fire IGN and UID in Profile first."))
         }
@@ -428,7 +429,7 @@ class ArenaRepository(
             val regRef = tourRef.collection("registrations").document(uid)
             val txRef = db.collection("transactions").document()
 
-            db.runTransaction { tx ->
+            val assignedSlot = db.runTransaction { tx ->
                 val userSnap = tx.get(userRef)
                 val tourSnap = tx.get(tourRef)
                 val existingReg = tx.get(regRef)
@@ -458,7 +459,27 @@ class ArenaRepository(
                 val newPlay = playCash - deductFromPlay
                 val newWin = winCash - deductFromWin
                 val prevMatches = userSnap.getLong("matchesPlayed") ?: 0L
-                val slotNumber = joined + 1L
+                val modeKey = tourSnap.getString("mode") ?: tournament.mode
+                val isFullMap = modeKey == TournamentMode.FULL_MAP.key
+                val existingSheetRaw = tourSnap.get("slotSheet") as? Map<*, *>
+                val existingSheet = buildMap<String, String> {
+                    existingSheetRaw?.forEach { (k, v) ->
+                        val ks = k?.toString()?.trim().orEmpty()
+                        val vs = v?.toString()?.trim().orEmpty()
+                        if (ks.isNotEmpty() && vs.isNotEmpty()) put(ks, vs)
+                    }
+                }
+                val nextJoinedCount = joined + 1L
+                val slotNumber = if (isFullMap) {
+                    val maxCount = maxSlots.toInt().coerceAtLeast(1)
+                    val openSlots = (1..maxCount).filter { !existingSheet.containsKey(it.toString()) }
+                    if (openSlots.isEmpty()) {
+                        throw IllegalStateException("All slots are filled.")
+                    }
+                    openSlots.random().toLong()
+                } else {
+                    nextJoinedCount
+                }
 
                 if (entryFee > 0L) {
                     tx.update(
@@ -473,12 +494,19 @@ class ArenaRepository(
                 }
 
                 val tourUpdates = mutableMapOf<String, Any>(
-                    "joinedCount" to slotNumber,
+                    "joinedCount" to nextJoinedCount,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                val isUserCsSecondSlot = tourSnap.getString("mode") == TournamentMode.CLASH_SQUAD.key &&
+                if (isFullMap) {
+                    val cleanIgn = profile.inGameName.trim().take(32)
+                    val updatedSheet = existingSheet.toMutableMap().apply {
+                        put(slotNumber.toString(), cleanIgn)
+                    }
+                    tourUpdates["slotSheet"] = updatedSheet
+                }
+                val isUserCsSecondSlot = modeKey == TournamentMode.CLASH_SQUAD.key &&
                     tourSnap.getString("creatorRole") == "user" &&
-                    slotNumber == 2L &&
+                    nextJoinedCount == 2L &&
                     tourSnap.getTimestamp("opponentJoinedAt") == null
                 if (isUserCsSecondSlot) {
                     tourUpdates["opponentJoinedAt"] = FieldValue.serverTimestamp()
@@ -524,8 +552,9 @@ class ArenaRepository(
                         )
                     )
                 }
+                slotNumber
             }.await()
-            Result.success(Unit)
+            Result.success(assignedSlot)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -540,16 +569,24 @@ class ArenaRepository(
         txnRef: String,
         senderEsewaId: String,
         senderName: String,
-        minDeposit: Long
+        minDeposit: Long,
+        proofScreenshotBase64: String
     ): Result<Unit> {
         val cleanRef = txnRef.trim()
         val cleanEsewaId = senderEsewaId.trim()
         val cleanName = senderName.trim()
+        val cleanProof = proofScreenshotBase64.trim()
         if (amount < minDeposit) {
             return Result.failure(IllegalArgumentException("Minimum deposit is ₹$minDeposit."))
         }
         if (cleanRef.length < 4 || cleanRef.length > 60) {
             return Result.failure(IllegalArgumentException("Enter a valid eSewa Transaction / Reference ID."))
+        }
+        if (cleanProof.isBlank()) {
+            return Result.failure(IllegalArgumentException("Payment proof screenshot is required for deposit."))
+        }
+        if (cleanProof.length > 350_000) {
+            return Result.failure(IllegalArgumentException("Payment proof image is too large. Please choose a smaller screenshot."))
         }
         val path = "transactions"
         return try {
@@ -566,6 +603,7 @@ class ArenaRepository(
                 "esewaId" to cleanEsewaId.take(100).ifBlank { null },
                 "esewaName" to cleanName.take(80).ifBlank { null },
                 "utrNumber" to cleanRef.take(60),
+                "proofScreenshotBase64" to cleanProof,
                 "note" to "eSewa QR Deposit • Ref $cleanRef".take(300),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -685,6 +723,7 @@ class ArenaRepository(
         }
         val isUser = creatorRole == "user"
         val effectiveMode = if (isUser) TournamentMode.CLASH_SQUAD else mode
+        val effectiveMaxSlots = if (effectiveMode == TournamentMode.CLASH_SQUAD) 2L else maxSlots
         val effectiveCommission = if (isUser) 20L else commissionPercent
         if (effectiveCommission !in 0L..50L) {
             return Result.failure(IllegalArgumentException("Commission must be 0%–50%."))
@@ -715,7 +754,7 @@ class ArenaRepository(
                 "perKillReward" to perKillReward.coerceIn(0L, 10000L),
                 "commissionPercent" to effectiveCommission,
                 "winningPrize" to effectiveWinningPrize,
-                "maxSlots" to maxSlots,
+                "maxSlots" to effectiveMaxSlots,
                 "joinedCount" to if (isUser) 1L else 0L,
                 "status" to TournamentStatus.UPCOMING.key,
                 "scheduledTimeText" to scheduledTimeText.trim().ifBlank { "Tonight 9:00 PM" }.take(80),
@@ -733,6 +772,7 @@ class ArenaRepository(
                 "csAirdrop" to csAirdrop,
                 "csAllGuns" to csAllGuns,
                 "csAllowedGuns" to cleanGuns,
+                "slotSheet" to emptyMap<String, String>(),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -857,9 +897,7 @@ class ArenaRepository(
         if (cleanTitle.length !in 3..100) {
             return Result.failure(IllegalArgumentException("Title must be 3–100 characters."))
         }
-        if (maxSlots < tournament.joinedCount || maxSlots !in 2L..100L) {
-            return Result.failure(IllegalArgumentException("Max slots must be at least ${tournament.joinedCount} joined players."))
-        }
+        val effectiveMaxSlots = maxOf(2L, tournament.joinedCount)
         val cleanGuns = if (csAllGuns || csAllowedGuns.isEmpty()) {
             FreeFireWeapons.ALL_GUNS
         } else {
@@ -873,13 +911,11 @@ class ArenaRepository(
             requireUserId()
             db.collection("tournaments").document(tournament.id).update(
                 mapOf(
-                    "title" to cleanTitle,
                     "mapName" to mapName.trim().ifBlank { "Bermuda" }.take(40),
                     "teamType" to teamType.trim().ifBlank { "4V4" }.take(20),
-                    "maxSlots" to maxSlots,
+                    "maxSlots" to effectiveMaxSlots,
                     "winningPrize" to autoWinPrize,
                     "scheduledTimeText" to scheduledTimeText.trim().ifBlank { "Tonight 9:00 PM" }.take(80),
-                    "rulesSummary" to rulesSummary.trim().take(1500),
                     "csRounds" to validRounds,
                     "csDefaultCoin" to csDefaultCoin.coerceIn(0L, 20000L),
                     "csLimitedAmmo" to csLimitedAmmo,
@@ -1196,6 +1232,7 @@ class ArenaRepository(
         }
 
         val effectiveMode = if (tournament.isUserCreated) TournamentMode.CLASH_SQUAD else mode
+        val effectiveMaxSlots = if (effectiveMode == TournamentMode.CLASH_SQUAD) minAllowedSlots else maxSlots
         val effectiveComm = if (tournament.isUserCreated) 20L else commissionPercent.coerceIn(0L, 50L)
         val cleanEntry = entryFee.coerceIn(0L, 50000L)
         val cleanPerKill = if (effectiveMode == TournamentMode.CLASH_SQUAD) 0L else perKillReward.coerceIn(0L, 10000L)
@@ -1224,7 +1261,7 @@ class ArenaRepository(
                     "perKillReward" to cleanPerKill,
                     "commissionPercent" to effectiveComm,
                     "winningPrize" to effectiveWinPrize,
-                    "maxSlots" to maxSlots,
+                    "maxSlots" to effectiveMaxSlots,
                     "status" to status.key,
                     "scheduledTimeText" to scheduledTimeText.trim().ifBlank { "Tonight 9:00 PM" }.take(80),
                     "rulesSummary" to rulesSummary.trim().take(1500),
@@ -1256,11 +1293,6 @@ class ArenaRepository(
             val tourRef = db.collection("tournaments").document(tournamentId)
             val tourSnap = tourRef.get().await()
             if (!tourSnap.exists()) return Result.success(Unit)
-            val status = tourSnap.getString("status") ?: "UPCOMING"
-            val joined = tourSnap.getLong("joinedCount") ?: 0L
-            if (status !in listOf(TournamentStatus.CANCELLED.key, TournamentStatus.COMPLETED.key) && joined > 0L) {
-                return Result.failure(IllegalStateException("Cancel & Refund joined players first before deleting an active room."))
-            }
 
             val regsSnap = tourRef.collection("registrations").get().await()
             val batch = db.batch()
@@ -1339,9 +1371,8 @@ class ArenaRepository(
                 val tourSnap = tx.get(tourRef)
                 if (!tourSnap.exists()) throw IllegalStateException("Match no longer exists.")
                 val modeKey = tourSnap.getString("mode") ?: TournamentMode.FULL_MAP.key
-                val creatorRole = tourSnap.getString("creatorRole") ?: "staff"
-                if (modeKey != TournamentMode.CLASH_SQUAD.key || creatorRole != "user") {
-                    throw IllegalStateException("I Won / I Lost is only for User Clash Squad matches. Full Map matches are checked manually by Staff.")
+                if (modeKey != TournamentMode.CLASH_SQUAD.key) {
+                    throw IllegalStateException("I Won / I Lost is only for Clash Squad matches. Full Map matches are checked manually by Staff.")
                 }
                 if (tourSnap.getBoolean("roomRevealed") != true) {
                     throw IllegalStateException("Host must share Room ID & Password first before submitting match result.")
@@ -1546,9 +1577,8 @@ class ArenaRepository(
                 val tourSnap = tx.get(tourRef)
                 if (!tourSnap.exists()) throw IllegalStateException("Match no longer exists.")
                 val modeKey = tourSnap.getString("mode") ?: TournamentMode.FULL_MAP.key
-                val creatorRole = tourSnap.getString("creatorRole") ?: "staff"
-                if (modeKey != TournamentMode.CLASH_SQUAD.key || creatorRole != "user") {
-                    throw IllegalStateException("I Won / I Lost is only for User Clash Squad matches. Full Map matches are checked manually by Staff.")
+                if (modeKey != TournamentMode.CLASH_SQUAD.key) {
+                    throw IllegalStateException("I Won / I Lost is only for Clash Squad matches. Full Map matches are checked manually by Staff.")
                 }
                 if (tourSnap.getBoolean("roomRevealed") != true) {
                     throw IllegalStateException("Host must share Room ID & Password first before submitting match result.")
@@ -2492,6 +2522,7 @@ class ArenaRepository(
                 "commissionPercent" to config.commissionPercent.coerceIn(0L, 50L),
                 "minDeposit" to config.minDeposit.coerceIn(1L, 100000L),
                 "minWithdrawal" to config.minWithdrawal.coerceIn(1L, 100000L),
+                "referralBonus" to config.referralBonus.coerceIn(0L, 1000L),
                 "upiId" to cleanEsewaId,
                 "upiDisplayName" to cleanEsewaName,
                 "esewaId" to cleanEsewaId,
@@ -2505,6 +2536,12 @@ class ArenaRepository(
                 "walletPolicy" to config.walletPolicy.trim().take(4000),
                 "refundPolicy" to config.refundPolicy.trim().take(4000),
                 "privacyPolicy" to config.privacyPolicy.trim().take(4000),
+                "updateEnabled" to config.updateEnabled,
+                "latestVersionCode" to config.latestVersionCode.coerceIn(1L, 1000000L),
+                "latestVersionName" to config.latestVersionName.trim().ifBlank { "1.0" }.take(40),
+                "updateForceRequired" to config.updateForceRequired,
+                "updateDownloadUrl" to config.updateDownloadUrl.trim().take(500),
+                "updateMessage" to config.updateMessage.trim().take(500),
                 "updatedBy" to uid,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -2721,6 +2758,93 @@ class ArenaRepository(
             }
             db.collection("users").document(targetUser.userId).update(payload).await()
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun applyManualPenalty(
+        targetUser: UserProfile,
+        penaltyType: String,
+        durationHours: Long,
+        penaltyAmount: Long,
+        reason: String
+    ): Result<Pair<Long, String>> {
+        val cleanPenalty = penaltyAmount.coerceIn(0L, 1000000L)
+        val cleanHours = durationHours.coerceIn(1L, 720L)
+        val cleanReason = reason.trim().ifBlank { "Manual penalty by Staff/Admin" }.take(200)
+        val path = "users/${targetUser.userId}"
+        return try {
+            val staffUid = requireUserId()
+            val userRef = db.collection("users").document(targetUser.userId)
+            val txRef = db.collection("transactions").document()
+
+            val resultPair = db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                val curPlay = userSnap.getLong("walletBalance") ?: 0L
+                val curWin = userSnap.getLong("winningBalance") ?: 0L
+                val curStrikes = userSnap.getLong("banStrikes") ?: 0L
+                val email = userSnap.getString("email") ?: targetUser.email
+                val ign = userSnap.getString("inGameName") ?: targetUser.inGameName
+                val ffUid = userSnap.getString("ffUid") ?: targetUser.ffUid
+
+                val deductPlay = minOf(curPlay, cleanPenalty)
+                val remaining = cleanPenalty - deductPlay
+                val deductWin = minOf(curWin, remaining)
+                val actualDeducted = deductPlay + deductWin
+
+                val updates = mutableMapOf<String, Any?>(
+                    "walletBalance" to (curPlay - deductPlay).coerceAtLeast(0L),
+                    "winningBalance" to (curWin - deductWin).coerceAtLeast(0L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+
+                val summaryLabel = when (penaltyType) {
+                    "PERMANENT" -> {
+                        updates["banned"] = true
+                        updates["banType"] = "PERMANENT"
+                        updates["banUntil"] = null
+                        updates["banStrikes"] = maxOf(curStrikes + 1L, 2L)
+                        updates["banReason"] = cleanReason
+                        "Permanent Ban"
+                    }
+                    "TEMPORARY" -> {
+                        val untilDate = Date(System.currentTimeMillis() + cleanHours * 3_600_000L)
+                        updates["banned"] = true
+                        updates["banType"] = "TEMPORARY"
+                        updates["banUntil"] = Timestamp(untilDate)
+                        updates["banStrikes"] = curStrikes + 1L
+                        updates["banReason"] = cleanReason
+                        "Temp Ban (${cleanHours}h)"
+                    }
+                    else -> {
+                        "Wallet Penalty"
+                    }
+                }
+
+                tx.update(userRef, updates)
+                tx.set(
+                    txRef,
+                    mapOf(
+                        "userId" to targetUser.userId,
+                        "userEmail" to email,
+                        "inGameName" to ign,
+                        "ffUid" to ffUid,
+                        "type" to "PENALTY",
+                        "amount" to actualDeducted,
+                        "status" to "COMPLETED",
+                        "note" to "$summaryLabel: $cleanReason".take(300),
+                        "processedBy" to staffUid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                actualDeducted to summaryLabel
+            }.await()
+            Result.success(resultPair)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

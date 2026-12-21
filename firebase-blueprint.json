@@ -23,6 +23,17 @@
         "banReason": { "type": "string", "description": "Latest ban reason shown to player and staff" },
         "lastRefundTourId": { "type": "string", "description": "Last self-cancelled tournament ID for atomic refund verification" },
         "lastWinTourId": { "type": "string", "description": "Last unanimously won tournament ID for atomic auto-payout verification" },
+        "agreementAccepted": { "type": "boolean" },
+        "agreementVersion": { "type": "string" },
+        "agreementSignatureType": { "type": "string", "enum": ["", "DRAWN", "TYPED"] },
+        "agreementSignatureName": { "type": "string" },
+        "agreementSignatureData": { "type": "string" },
+        "agreementAcceptedAt": { "type": "string", "format": "date-time" },
+        "referralCode": { "type": "string" },
+        "referredByUid": { "type": "string" },
+        "referredByCode": { "type": "string" },
+        "referralCount": { "type": "integer" },
+        "referralEarnings": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
       },
@@ -53,6 +64,7 @@
         "commissionPercent": { "type": "integer" },
         "minDeposit": { "type": "integer" },
         "minWithdrawal": { "type": "integer" },
+        "referralBonus": { "type": "integer" },
         "upiId": { "type": "string" },
         "upiDisplayName": { "type": "string" },
         "esewaId": { "type": "string" },
@@ -187,13 +199,14 @@
         "userEmail": { "type": "string" },
         "inGameName": { "type": "string" },
         "ffUid": { "type": "string" },
-        "type": { "type": "string", "enum": ["DEPOSIT", "WITHDRAWAL", "ENTRY_FEE", "WINNING", "REFUND", "PENALTY"] },
+        "type": { "type": "string", "enum": ["DEPOSIT", "WITHDRAWAL", "ENTRY_FEE", "WINNING", "REFUND", "PENALTY", "REFERRAL_BONUS"] },
         "amount": { "type": "integer" },
         "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "COMPLETED"] },
         "upiId": { "type": "string" },
         "esewaId": { "type": "string" },
         "esewaName": { "type": "string" },
         "utrNumber": { "type": "string" },
+        "proofScreenshotBase64": { "type": "string" },
         "tournamentId": { "type": "string" },
         "note": { "type": "string" },
         "processedBy": { "type": "string" },
@@ -241,7 +254,16 @@
     },
     "/transactions/{txId}": {
       "schema": { "$ref": "#/entities/WalletTransaction" },
-      "description": "Wallet deposits, withdrawals, entry fees, winnings, and refunds."
+      "description": "Wallet deposits, withdrawals, entry fees, winnings, refunds, penalties, and referral bonuses."
+    },
+    "/referral_codes/{code}": {
+      "description": "Non-PII mapping from unique referral code to referrer UID and name."
+    },
+    "/referrals/{referredUid}": {
+      "description": "One-time referral redemption record per new user."
+    },
+    "/disputes/{disputeId}": {
+      "description": "User-submitted disputes and support tickets reviewed by Staff and Admin."
     }
   }
 }

@@ -68,6 +68,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AppConfig
 import com.example.data.model.CompletedMatch
+import com.example.data.model.DisputeStatus
+import com.example.data.model.DisputeTicket
 import com.example.data.model.FreeFireWeapons
 import com.example.data.model.Registration
 import com.example.data.model.RoomCredentials
@@ -83,7 +85,9 @@ import com.example.ui.components.CompletedMatchCard
 import com.example.ui.components.DisputesReviewContent
 import com.example.ui.components.EmptyArenaBox
 import com.example.ui.components.FakeProofPenaltyDialog
+import com.example.ui.components.FullMapStaffSlotSettlement
 import com.example.ui.components.ManageStaffTournamentDialog
+import com.example.ui.components.ManualPenaltyDialog
 import com.example.ui.components.ModeBadge
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.TournamentStatusBadge
@@ -92,6 +96,7 @@ import com.example.ui.components.WinningScreenshotViewerDialog
 import com.example.ui.components.ZoomableProofDialog
 import com.example.ui.components.ZoomableProofThumbnail
 import com.example.ui.components.decodeQrBase64
+import com.example.util.NepalTimeHelper
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CarbonSurface
 import com.example.ui.theme.CrimsonFire
@@ -176,8 +181,11 @@ fun StaffPanelScreen(
     onApproveWithdrawal: (WalletTransaction, String) -> Unit,
     onRejectWithdrawal: (WalletTransaction, String) -> Unit,
     onToggleBan: (UserProfile, Boolean) -> Unit,
+    onApplyManualPenalty: (UserProfile, String, Long, Long, String) -> Unit = { _, _, _, _, _ -> },
     completedMatchesState: UiState<List<CompletedMatch>> = UiState.Success(emptyList()),
-    onCompleteAndArchiveMatch: (Tournament) -> Unit = {}
+    onCompleteAndArchiveMatch: (Tournament) -> Unit = {},
+    allDisputes: List<DisputeTicket> = emptyList(),
+    onUpdateDispute: (DisputeTicket, DisputeStatus, String) -> Unit = { _, _, _ -> }
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val tournaments = (tournamentsState as? UiState.Success)?.data ?: emptyList()
@@ -186,7 +194,12 @@ fun StaffPanelScreen(
     val pendingTxs = remember(allTransactions) {
         allTransactions.filter { it.parsedStatus == TransactionStatus.PENDING }
     }
-    val disputedCount = remember(tournaments) { tournaments.count { it.resultDisputed } }
+    val openTicketCount = remember(allDisputes) {
+        allDisputes.count { it.parsedStatus == DisputeStatus.OPEN || it.parsedStatus == DisputeStatus.IN_REVIEW }
+    }
+    val disputedCount = remember(tournaments, openTicketCount) {
+        tournaments.count { it.resultDisputed } + openTicketCount
+    }
     val bannedUsersCount = remember(allUsers) { allUsers.count { it.isEffectivelyBanned() } }
 
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -195,6 +208,7 @@ fun StaffPanelScreen(
     var killMatch by remember { mutableStateOf<Tournament?>(null) }
     var viewScreenshotTarget by remember { mutableStateOf<Pair<Tournament, Registration>?>(null) }
     var fakePenaltyTarget by remember { mutableStateOf<Pair<Tournament, Registration>?>(null) }
+    var manualPenaltyUser by remember { mutableStateOf<UserProfile?>(null) }
 
     Column(
         modifier = Modifier
@@ -417,6 +431,20 @@ fun StaffPanelScreen(
                                 }
                             }
 
+                            if (activeMatch.parsedMode == TournamentMode.FULL_MAP) {
+                                item(key = "staff_slot_sheet_${activeMatch.id}") {
+                                    FullMapStaffSlotSettlement(
+                                        tournament = activeMatch,
+                                        registrations = selectedRegistrations,
+                                        playerEmailsById = usersById.mapValues { it.value.email },
+                                        isBusy = isBusy,
+                                        onSettle = { reg, kills, bonus ->
+                                            onSettleManualKills(activeMatch, reg, kills, bonus)
+                                        }
+                                    )
+                                }
+                            }
+
                             if (selectedRegistrations.isEmpty()) {
                                 item {
                                     EmptyArenaBox(
@@ -455,7 +483,9 @@ fun StaffPanelScreen(
                 isBusy = isBusy,
                 onSelectTournament = onSelectTournament,
                 onCreditFullWinnerPrize = onCreditFullWinnerPrize,
-                onPenalizeFakeScreenshot = onPenalizeFakeScreenshot
+                onPenalizeFakeScreenshot = onPenalizeFakeScreenshot,
+                allDisputes = allDisputes,
+                onUpdateDispute = onUpdateDispute
             )
 
             3 -> WalletApprovalQueueContent(
@@ -464,7 +494,8 @@ fun StaffPanelScreen(
                 onApproveDeposit = onApproveDeposit,
                 onRejectDeposit = onRejectDeposit,
                 onApproveWithdrawal = onApproveWithdrawal,
-                onRejectWithdrawal = onRejectWithdrawal
+                onRejectWithdrawal = onRejectWithdrawal,
+                allUsers = allUsers
             )
 
             4 -> {
@@ -561,8 +592,16 @@ fun StaffPanelScreen(
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        TextButton(
+                                            onClick = { manualPenaltyUser = player },
+                                            enabled = !isBusy,
+                                            modifier = Modifier.testTag("staff_manual_penalty_${player.userId}")
+                                        ) {
+                                            Text("Penalty", color = SolarAmber, fontWeight = FontWeight.Bold)
+                                        }
                                         if (player.banned) {
                                             Button(
                                                 onClick = { onToggleBan(player, false) },
@@ -716,8 +755,20 @@ fun StaffPanelScreen(
             }
         )
     }
+
+    manualPenaltyUser?.let { target ->
+        ManualPenaltyDialog(
+            targetUser = target,
+            onDismiss = { manualPenaltyUser = null },
+            onApply = { penaltyType, durationHours, amount, reason ->
+                onApplyManualPenalty(target, penaltyType, durationHours, amount, reason)
+                manualPenaltyUser = null
+            }
+        )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StaffTournamentCard(
     tournament: Tournament,
@@ -803,10 +854,10 @@ private fun StaffTournamentCard(
                 Text("Manage Everything (Edit Settings / Status / Guns)", fontWeight = FontWeight.Bold)
             }
 
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 when (tournament.parsedStatus) {
                     TournamentStatus.UPCOMING -> {
@@ -820,10 +871,14 @@ private fun StaffTournamentCard(
                         ) {
                             Text("Cancel & Refund", color = CrimsonFire)
                         }
-                        if (tournament.joinedCount == 0L) {
-                            TextButton(onClick = onDeleteRoom, enabled = !isBusy) {
-                                Text("Delete", color = TextMuted)
-                            }
+                        TextButton(
+                            onClick = onDeleteRoom,
+                            enabled = !isBusy,
+                            modifier = Modifier.testTag("staff_delete_room_${tournament.id}")
+                        ) {
+                            Icon(Icons.Default.DeleteSweep, null, tint = TextMuted, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Delete", color = TextMuted)
                         }
                     }
                     TournamentStatus.LIVE -> {
@@ -847,6 +902,15 @@ private fun StaffTournamentCard(
                             modifier = Modifier.testTag("staff_cancel_refund_${tournament.id}")
                         ) {
                             Text("Cancel & Refund", color = CrimsonFire)
+                        }
+                        TextButton(
+                            onClick = onDeleteRoom,
+                            enabled = !isBusy,
+                            modifier = Modifier.testTag("staff_delete_room_${tournament.id}")
+                        ) {
+                            Icon(Icons.Default.DeleteSweep, null, tint = TextMuted, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Delete", color = TextMuted)
                         }
                     }
                     TournamentStatus.COMPLETED -> {
@@ -937,8 +1001,14 @@ private fun ManualKillPlayerRow(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("#${registration.slotNumber} ${registration.inGameName}", style = MaterialTheme.typography.titleMedium, color = SolarAmber)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        StatusBadge("SLOT #${registration.slotNumber}", SolarAmber)
+                        Text(registration.inGameName, style = MaterialTheme.typography.titleMedium, color = SolarAmber)
+                    }
                     Text("FF UID: ${registration.ffUid}", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
                     Text("Gmail: $playerEmail", style = MaterialTheme.typography.bodySmall, color = TacticalCyan)
                 }
@@ -948,7 +1018,7 @@ private fun ManualKillPlayerRow(
                         "LOST" -> StatusBadge("CLAIMED LOST", TacticalCyan)
                     }
                     if (registration.settled) {
-                        StatusBadge("SETTLED ₹${registration.totalPayout}", EmeraldWin)
+                        StatusBadge("✅ SETTLED ₹${registration.totalPayout}", EmeraldWin)
                     } else if (registration.hasWinningScreenshot) {
                         StatusBadge("2 PROOFS ✓", EmeraldWin)
                     } else if (registration.hasAnyProof) {
@@ -1117,7 +1187,7 @@ private fun ManualKillPlayerRow(
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldWin, contentColor = ObsidianBg),
                     modifier = Modifier.testTag("settle_kills_${registration.userId}")
                 ) {
-                    Text(if (registration.settled) "Update" else "Credit ₹$totalCash", fontWeight = FontWeight.Bold)
+                    Text(if (registration.settled) "✅ Update" else "Credit ₹$totalCash", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1162,7 +1232,7 @@ private fun CreateTournamentDialog(
     var commText by remember { mutableStateOf(defaultCommission.toString()) }
     var maxSlotsText by remember { mutableStateOf("48") }
     var winningPrizeText by remember { mutableStateOf("400") }
-    var scheduleText by remember { mutableStateOf("Today, 9:00 PM IST") }
+    var scheduleText by remember { mutableStateOf(NepalTimeHelper.currentNepalTimeFormatted()) }
     var rulesText by remember { mutableStateOf("No hacks/panels. Must join with registered IGN & FF UID.") }
 
     var csRounds by remember { mutableLongStateOf(13L) }
@@ -1178,7 +1248,11 @@ private fun CreateTournamentDialog(
     val entryFee = entryFeeText.toLongOrNull() ?: 0L
     val perKill = perKillText.toLongOrNull() ?: 25L
     val comm = (commText.toLongOrNull() ?: 20L).coerceIn(0L, 50L)
-    val maxSlots = (maxSlotsText.toLongOrNull() ?: 48L).coerceIn(2L, 100L)
+    val maxSlots = if (mode == TournamentMode.CLASH_SQUAD) {
+        2L
+    } else {
+        (maxSlotsText.toLongOrNull() ?: 48L).coerceIn(2L, 100L)
+    }
     val grossPool = entryFee * maxSlots
     val commAmount = (grossPool * comm) / 100L
     val netPool = grossPool - commAmount
@@ -1223,24 +1297,29 @@ private fun CreateTournamentDialog(
                 if (mode == TournamentMode.CLASH_SQUAD) {
                     Text("CS Format", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("1V1" to 2L, "2V2" to 4L, "3V3" to 6L, "4V4" to 8L).forEach { (fmt, slots) ->
+                        listOf("1V1", "2V2", "3V3", "4V4").forEach { fmt ->
                             FilterChip(
                                 selected = teamType.equals(fmt, ignoreCase = true),
                                 onClick = {
                                     val oldFmt = teamType.lowercase()
                                     val newFmt = fmt.lowercase()
                                     teamType = fmt
-                                    maxSlotsText = slots.toString()
+                                    maxSlotsText = "2"
                                     title = if (title.contains(oldFmt, ignoreCase = true)) {
                                         title.replace(oldFmt, newFmt, ignoreCase = true)
                                     } else {
                                         "Clash Squad $newFmt"
                                     }
                                 },
-                                label = { Text("$fmt ($slots)") }
+                                label = { Text(fmt) }
                             )
                         }
                     }
+                    Text(
+                        text = "2 Players only (1st Creator • 2nd Joiner)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TacticalCyan
+                    )
                 }
 
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Match Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -1257,14 +1336,16 @@ private fun CreateTournamentDialog(
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
-                    OutlinedTextField(
-                        value = maxSlotsText,
-                        onValueChange = { if (it.all { c -> c.isDigit() }) maxSlotsText = it },
-                        label = { Text("Slots (2-100)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (mode == TournamentMode.FULL_MAP) {
+                        OutlinedTextField(
+                            value = maxSlotsText,
+                            onValueChange = { if (it.all { c -> c.isDigit() }) maxSlotsText = it },
+                            label = { Text("Slots (2-100)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (mode == TournamentMode.FULL_MAP) {
@@ -1370,7 +1451,24 @@ private fun CreateTournamentDialog(
                     }
                 }
 
-                OutlinedTextField(value = scheduleText, onValueChange = { scheduleText = it }, label = { Text("Schedule Time") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = scheduleText,
+                        onValueChange = { scheduleText = it },
+                        label = { Text("Schedule Time (Nepal NPT)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { scheduleText = NepalTimeHelper.currentNepalTimeFormatted() },
+                        label = { Text("Now (NPT)") }
+                    )
+                }
                 OutlinedTextField(value = rulesText, onValueChange = { rulesText = it }, label = { Text("Match Rules") }, modifier = Modifier.fillMaxWidth())
             }
         },

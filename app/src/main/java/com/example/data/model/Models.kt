@@ -51,7 +51,8 @@ enum class TransactionType(val key: String, val label: String) {
     ENTRY_FEE("ENTRY_FEE", "Entry Fee"),
     WINNING("WINNING", "Match Winning"),
     REFUND("REFUND", "Match Refund"),
-    PENALTY("PENALTY", "Penalty Deduction");
+    PENALTY("PENALTY", "Penalty Deduction"),
+    REFERRAL_BONUS("REFERRAL_BONUS", "Referral Bonus");
 
     companion object {
         fun from(raw: String?): TransactionType =
@@ -93,12 +94,28 @@ data class UserProfile(
     val banReason: String = "",
     val lastRefundTourId: String = "",
     val lastWinTourId: String = "",
+    val agreementAccepted: Boolean = false,
+    val agreementVersion: String = "",
+    val agreementSignatureType: String = "",
+    val agreementSignatureName: String = "",
+    val agreementSignatureData: String = "",
+    val agreementAcceptedAt: Timestamp? = null,
+    val referralCode: String = "",
+    val referredByUid: String = "",
+    val referredByCode: String = "",
+    val referralCount: Long = 0L,
+    val referralEarnings: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val totalCombinedBalance: Long get() = walletBalance + winningBalance
     val parsedRole: UserRole get() = UserRole.from(role)
     val hasCompleteGameIdentity: Boolean get() = inGameName.trim().length >= 2 && ffUid.trim().length >= 4
+    val effectiveReferralCode: String
+        get() = referralCode.trim().uppercase().takeIf { it.length >= 6 }
+            ?: generateReferralCode(userId.ifBlank { id })
+    val hasRedeemedReferral: Boolean
+        get() = referredByUid.isNotBlank() || referredByCode.isNotBlank()
 
     val isTemporaryBan: Boolean
         get() = banned && banType.equals("TEMPORARY", ignoreCase = true)
@@ -125,6 +142,22 @@ data class UserProfile(
 
     companion object {
         const val TEMP_BAN_DURATION_MILLIS: Long = 24L * 60L * 60L * 1000L
+        const val CURRENT_AGREEMENT_VERSION: String = "1.1"
+
+        fun generateReferralCode(uid: String): String {
+            val cleaned = uid.filter { it.isLetterOrDigit() }.uppercase()
+            if (cleaned.isEmpty()) return "F8-000000"
+            var hash = 7L
+            cleaned.forEach { ch -> hash = hash * 31L + ch.code }
+            val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+            val sb = StringBuilder("F8-")
+            var v = kotlin.math.abs(hash)
+            repeat(6) {
+                sb.append(alphabet[(v % alphabet.length).toInt()])
+                v = v / alphabet.length + (cleaned[it % cleaned.length].code)
+            }
+            return sb.toString()
+        }
     }
 }
 
@@ -135,6 +168,7 @@ data class AppConfig(
     val commissionPercent: Long = 20L,
     val minDeposit: Long = 30L,
     val minWithdrawal: Long = 200L,
+    val referralBonus: Long = 10L,
     val upiId: String = "9800000000",
     val upiDisplayName: String = "Fire8 Esports",
     val esewaId: String = "9800000000",
@@ -148,11 +182,22 @@ data class AppConfig(
     val walletPolicy: String = DefaultPolicies.WALLET,
     val refundPolicy: String = DefaultPolicies.REFUND,
     val privacyPolicy: String = DefaultPolicies.PRIVACY,
+    val updateEnabled: Boolean = false,
+    val latestVersionCode: Long = 2L,
+    val latestVersionName: String = "1.1",
+    val updateForceRequired: Boolean = false,
+    val updateDownloadUrl: String = "",
+    val updateMessage: String = "A newer version of Fire8 is available with agreement signature login, referral bonuses, and improved dispute support.",
     val updatedBy: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val effectiveEsewaId: String get() = esewaId.ifBlank { upiId }
     val effectiveEsewaName: String get() = esewaAccountName.ifBlank { upiDisplayName }
+    val hasValidUpdateUrl: Boolean
+        get() {
+            val u = updateDownloadUrl.trim().lowercase()
+            return u.startsWith("https://") || u.startsWith("http://")
+        }
 }
 
 @Keep
@@ -188,11 +233,14 @@ data class Tournament(
     val winnerUserId: String = "",
     val loserUserId: String = "",
     val resultDisputed: Boolean = false,
+    val slotSheet: Map<String, String> = emptyMap(),
     val opponentJoinedAt: Timestamp? = null,
     val cancelledAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    fun bookedIgnForSlot(slot: Int): String? =
+        slotSheet[slot.toString()]?.trim()?.takeIf { it.isNotBlank() }
     val parsedMode: TournamentMode get() = TournamentMode.from(mode)
     val parsedStatus: TournamentStatus get() = TournamentStatus.from(status)
     val grossMaxPool: Long get() = entryFee * maxSlots
@@ -204,7 +252,7 @@ data class Tournament(
     val seatsLeft: Long get() = (maxSlots - joinedCount).coerceAtLeast(0L)
     val isUserCreated: Boolean get() = creatorRole == "user"
     val supportsSelfResultSubmission: Boolean
-        get() = parsedMode == TournamentMode.CLASH_SQUAD && isUserCreated
+        get() = parsedMode == TournamentMode.CLASH_SQUAD
     val effectiveAllowedGuns: List<String>
         get() = if (csAllGuns || csAllowedGuns.isEmpty()) FreeFireWeapons.ALL_GUNS else csAllowedGuns
 
@@ -364,6 +412,7 @@ data class WalletTransaction(
     val esewaId: String? = null,
     val esewaName: String? = null,
     val utrNumber: String? = null,
+    val proofScreenshotBase64: String = "",
     val tournamentId: String? = null,
     val note: String = "",
     val processedBy: String? = null,
@@ -436,7 +485,84 @@ object DefaultPolicies {
         "3. Fake winning proof forfeits prize claims and incurs wallet deduction + Temp Ban (1st) / Permanent Ban (2nd)."
 
     const val PRIVACY =
-        "1. Fire8 authenticates securely using Google Sign-In (Gmail) via Jetpack Credential Manager.\n" +
-        "2. Your Free Fire IGN, FF UID, and Gmail are used solely for match slot verification, kill payouts, and eSewa wallet support.\n" +
-        "3. Only one account per player and device is permitted."
+        "1. Fire8 authenticates securely using Google Sign-In (Gmail) via Jetpack Credential Manager after accepting and signing our Terms & Privacy Policy.\n" +
+        "2. Your Free Fire IGN, FF UID, Gmail, referral activity, and optional dispute screenshots are used solely for match slot verification, kill payouts, referral bonuses, dispute resolution, and eSewa wallet support.\n" +
+        "3. Referral Bonus Terms: Each player receives a unique referral code. When a new friend redeems your code once, both accounts earn Play Cash referral bonus automatically. Self-referrals or fake accounts result in bonus reversal and account suspension.\n" +
+        "4. Dispute Resolution: Players may raise disputes directly inside Profile or Matches with screenshot proof. Staff & Admin review disputes and record official resolution notes.\n" +
+        "5. Only one account per player and device is permitted."
 }
+
+enum class DisputeCategory(val key: String, val label: String) {
+    MATCH_RESULT("MATCH_RESULT", "Match Result / Cheat"),
+    ROOM_ISSUE("ROOM_ISSUE", "Room ID / Host Issue"),
+    WALLET_DEPOSIT("WALLET_DEPOSIT", "Deposit / eSewa"),
+    WITHDRAWAL("WITHDRAWAL", "Withdrawal Delay"),
+    BAN_APPEAL("BAN_APPEAL", "Ban Appeal"),
+    REFERRAL("REFERRAL", "Referral Bonus"),
+    OTHER("OTHER", "Other Issue");
+
+    companion object {
+        fun from(raw: String?): DisputeCategory =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: MATCH_RESULT
+    }
+}
+
+enum class DisputeStatus(val key: String, val label: String) {
+    OPEN("OPEN", "Open"),
+    IN_REVIEW("IN_REVIEW", "In Review"),
+    RESOLVED("RESOLVED", "Resolved"),
+    REJECTED("REJECTED", "Rejected");
+
+    companion object {
+        fun from(raw: String?): DisputeStatus =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: OPEN
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class DisputeTicket(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val userEmail: String = "",
+    val inGameName: String = "",
+    val ffUid: String = "",
+    val tournamentId: String = "",
+    val tournamentTitle: String = "",
+    val category: String = DisputeCategory.MATCH_RESULT.key,
+    val subject: String = "",
+    val description: String = "",
+    val proofScreenshotBase64: String = "",
+    val status: String = DisputeStatus.OPEN.key,
+    val adminResponse: String = "",
+    val resolvedBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val parsedCategory: DisputeCategory get() = DisputeCategory.from(category)
+    val parsedStatus: DisputeStatus get() = DisputeStatus.from(status)
+    val hasProof: Boolean get() = proofScreenshotBase64.isNotBlank()
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ReferralRecord(
+    @DocumentId val id: String = "",
+    val referrerUid: String = "",
+    val referrerCode: String = "",
+    val referredUid: String = "",
+    val referredName: String = "",
+    val bonusAmount: Long = 0L,
+    val status: String = "CREDITED",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ReferralCodeLookup(
+    @DocumentId val id: String = "",
+    val code: String = "",
+    val ownerUid: String = "",
+    val ownerName: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)

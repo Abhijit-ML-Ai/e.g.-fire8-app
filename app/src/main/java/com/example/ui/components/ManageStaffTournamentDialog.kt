@@ -50,6 +50,7 @@ import com.example.data.model.FreeFireWeapons
 import com.example.data.model.Tournament
 import com.example.data.model.TournamentMode
 import com.example.data.model.TournamentStatus
+import com.example.util.NepalTimeHelper
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CarbonSurface
 import com.example.ui.theme.CrimsonFire
@@ -127,7 +128,11 @@ fun ManageStaffTournamentDialog(
     val perKill = (perKillText.toLongOrNull() ?: 0L).coerceIn(0L, 10000L)
     val comm = if (isUserCreated) 20L else (commText.toLongOrNull() ?: 20L).coerceIn(0L, 50L)
     val minSlots = maxOf(2L, tournament.joinedCount)
-    val maxSlots = (maxSlotsText.toLongOrNull() ?: tournament.maxSlots).coerceIn(minSlots, 100L)
+    val maxSlots = if (mode == TournamentMode.CLASH_SQUAD) {
+        minSlots
+    } else {
+        (maxSlotsText.toLongOrNull() ?: tournament.maxSlots).coerceIn(minSlots, 100L)
+    }
     val csCommAmount = Tournament.computeClashSquadCommission(entryFee, comm)
     val csAutoWinPrize = Tournament.computeClashSquadWinnerPrize(entryFee, comm)
     val winPrize = if (mode == TournamentMode.CLASH_SQUAD) {
@@ -136,9 +141,7 @@ fun ManageStaffTournamentDialog(
         (winningPrizeText.toLongOrNull() ?: tournament.winningPrize).coerceIn(0L, 1000000L)
     }
 
-    val canDeleteRoom = tournament.parsedStatus == TournamentStatus.CANCELLED ||
-        tournament.parsedStatus == TournamentStatus.COMPLETED ||
-        tournament.joinedCount == 0L
+    val canDeleteRoom = true
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -174,7 +177,7 @@ fun ManageStaffTournamentDialog(
                         ) {
                             Icon(Icons.Default.Lock, contentDescription = "Locked", tint = SolarGold, modifier = Modifier.size(16.dp))
                             Text(
-                                "User-created Clash Squad room: Mode (CS) & 20% commission are locked; all other settings, status, ID/Pass, and Cancel & Refund are under Staff control.",
+                                "User-created Clash Squad room: Mode (CS) & 20% commission are locked; all other settings, status, ID/Pass, Cancel & Refund, and Delete are under Staff control.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = SolarGold
                             )
@@ -274,22 +277,27 @@ fun ManageStaffTournamentDialog(
                 Text("Format", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                 if (mode == TournamentMode.CLASH_SQUAD) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("1V1" to 2L, "2V2" to 4L, "3V3" to 6L, "4V4" to 8L).forEach { (fmt, defaultSlots) ->
+                        listOf("1V1", "2V2", "3V3", "4V4").forEach { fmt ->
                             FilterChip(
                                 selected = teamType.equals(fmt, ignoreCase = true),
                                 onClick = {
                                     val oldFmt = teamType.lowercase()
                                     val newFmt = fmt.lowercase()
                                     teamType = fmt
-                                    maxSlotsText = maxOf(defaultSlots, tournament.joinedCount).toString()
+                                    maxSlotsText = minSlots.toString()
                                     if (title.contains(oldFmt, ignoreCase = true)) {
                                         title = title.replace(oldFmt, newFmt, ignoreCase = true)
                                     }
                                 },
-                                label = { Text("$fmt ($defaultSlots)") }
+                                label = { Text(fmt) }
                             )
                         }
                     }
+                    Text(
+                        text = "2 Players only (1st Creator • 2nd Joiner)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TacticalCyan
+                    )
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("SOLO", "DUO", "SQUAD").forEach { fmt ->
@@ -335,14 +343,16 @@ fun ManageStaffTournamentDialog(
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
-                    OutlinedTextField(
-                        value = maxSlotsText,
-                        onValueChange = { if (it.all { c -> c.isDigit() } && it.length <= 3) maxSlotsText = it },
-                        label = { Text("Max Slots (min $minSlots)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (mode == TournamentMode.FULL_MAP) {
+                        OutlinedTextField(
+                            value = maxSlotsText,
+                            onValueChange = { if (it.all { c -> c.isDigit() } && it.length <= 3) maxSlotsText = it },
+                            label = { Text("Max Slots (min $minSlots)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -467,13 +477,24 @@ fun ManageStaffTournamentDialog(
                     }
                 }
 
-                OutlinedTextField(
-                    value = scheduleText,
-                    onValueChange = { if (it.length <= 80) scheduleText = it },
-                    label = { Text("Schedule Time") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = scheduleText,
+                        onValueChange = { if (it.length <= 80) scheduleText = it },
+                        label = { Text("Schedule Time (Nepal NPT)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { scheduleText = NepalTimeHelper.currentNepalTimeFormatted() },
+                        label = { Text("Now (NPT)") }
+                    )
+                }
                 OutlinedTextField(
                     value = rulesText,
                     onValueChange = { if (it.length <= 1500) rulesText = it },

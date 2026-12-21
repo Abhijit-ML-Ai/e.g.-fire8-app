@@ -64,6 +64,8 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import com.example.data.model.DisputeStatus
+import com.example.data.model.DisputeTicket
 import com.example.data.model.Registration
 import com.example.data.model.StaffEmailGrant
 import com.example.data.model.Tournament
@@ -71,9 +73,21 @@ import com.example.data.model.TransactionStatus
 import com.example.data.model.UiState
 import com.example.data.model.UserRole
 import com.example.data.model.WalletTransaction
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Switch
+import com.example.BuildConfig
+import com.example.data.model.TournamentMode
+import com.example.data.model.TournamentStatus
 import com.example.ui.components.DisputesReviewContent
 import com.example.ui.components.EmptyArenaBox
 import com.example.ui.components.EsewaQrCard
+import com.example.ui.components.FullMapStaffSlotSettlement
+import com.example.ui.components.ManualPenaltyDialog
 import com.example.ui.components.RoleBadge
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.WalletApprovalQueueContent
@@ -117,11 +131,22 @@ fun AdminPanelScreen(
     onApproveDeposit: (WalletTransaction) -> Unit = {},
     onRejectDeposit: (WalletTransaction, String) -> Unit = { _, _ -> },
     onApproveWithdrawal: (WalletTransaction, String) -> Unit = { _, _ -> },
-    onRejectWithdrawal: (WalletTransaction, String) -> Unit = { _, _ -> }
+    onRejectWithdrawal: (WalletTransaction, String) -> Unit = { _, _ -> },
+    onSettleManualKills: (Tournament, Registration, Long, Long) -> Unit = { _, _, _, _ -> },
+    onCompleteAndArchiveMatch: (Tournament) -> Unit = {},
+    onApplyManualPenalty: (UserProfile, String, Long, Long, String) -> Unit = { _, _, _, _, _ -> },
+    allDisputes: List<DisputeTicket> = emptyList(),
+    onUpdateDispute: (DisputeTicket, DisputeStatus, String) -> Unit = { _, _, _ -> },
+    onDeleteDispute: (DisputeTicket) -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val allTournaments = (tournamentsState as? UiState.Success)?.data ?: emptyList()
-    val disputedCount = remember(allTournaments) { allTournaments.count { it.resultDisputed } }
+    val openTicketCount = remember(allDisputes) {
+        allDisputes.count { it.parsedStatus == DisputeStatus.OPEN || it.parsedStatus == DisputeStatus.IN_REVIEW }
+    }
+    val disputedCount = remember(allTournaments, openTicketCount) {
+        allTournaments.count { it.resultDisputed } + openTicketCount
+    }
     val pendingWalletCount = remember(allTransactions) {
         allTransactions.count { it.parsedStatus == TransactionStatus.PENDING }
     }
@@ -161,6 +186,18 @@ fun AdminPanelScreen(
                 modifier = Modifier.testTag("admin_disputes_tab")
             )
             Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Policies") })
+            Tab(
+                selected = selectedTab == 5,
+                onClick = { selectedTab = 5 },
+                text = { Text("Full Map") },
+                modifier = Modifier.testTag("admin_full_map_tab")
+            )
+            Tab(
+                selected = selectedTab == 6,
+                onClick = { selectedTab = 6 },
+                text = { Text(if (appConfig.updateEnabled) "Update ON" else "Update") },
+                modifier = Modifier.testTag("admin_update_tab")
+            )
         }
 
         when (selectedTab) {
@@ -171,6 +208,7 @@ fun AdminPanelScreen(
                 isBusy = isBusy,
                 onSetUserRole = onSetUserRole,
                 onToggleBan = onToggleBan,
+                onApplyManualPenalty = onApplyManualPenalty,
                 onAdjustWallet = onAdjustWallet,
                 onUpsertStaffEmail = onUpsertStaffEmail,
                 onRemoveStaffEmail = onRemoveStaffEmail
@@ -181,7 +219,9 @@ fun AdminPanelScreen(
                 onApproveDeposit = onApproveDeposit,
                 onRejectDeposit = onRejectDeposit,
                 onApproveWithdrawal = onApproveWithdrawal,
-                onRejectWithdrawal = onRejectWithdrawal
+                onRejectWithdrawal = onRejectWithdrawal,
+                allUsers = allUsers,
+                isAdminView = true
             )
             3 -> DisputesReviewContent(
                 panelTitle = "ADMIN",
@@ -191,9 +231,140 @@ fun AdminPanelScreen(
                 isBusy = isBusy,
                 onSelectTournament = onSelectTournament,
                 onCreditFullWinnerPrize = onCreditFullWinnerPrize,
-                onPenalizeFakeScreenshot = onPenalizeFakeScreenshot
+                onPenalizeFakeScreenshot = onPenalizeFakeScreenshot,
+                allDisputes = allDisputes,
+                onUpdateDispute = onUpdateDispute,
+                canDeleteTickets = true,
+                onDeleteDispute = onDeleteDispute
             )
             4 -> PoliciesEditorTab(appConfig = appConfig, isBusy = isBusy, onSaveConfig = onSaveConfig)
+            5 -> FullMapAdminTab(
+                tournaments = allTournaments,
+                allUsers = allUsers,
+                selectedRegistrations = selectedRegistrations,
+                isBusy = isBusy,
+                onSelectTournament = onSelectTournament,
+                onSettleManualKills = onSettleManualKills,
+                onCompleteAndArchiveMatch = onCompleteAndArchiveMatch
+            )
+            6 -> AppUpdateControlTab(
+                appConfig = appConfig,
+                isBusy = isBusy,
+                onSaveConfig = onSaveConfig
+            )
+        }
+    }
+}
+
+@Composable
+private fun FullMapAdminTab(
+    tournaments: List<Tournament>,
+    allUsers: List<UserProfile>,
+    selectedRegistrations: List<Registration>,
+    isBusy: Boolean,
+    onSelectTournament: (String?) -> Unit,
+    onSettleManualKills: (Tournament, Registration, Long, Long) -> Unit,
+    onCompleteAndArchiveMatch: (Tournament) -> Unit
+) {
+    val fullMapTours = remember(tournaments) {
+        tournaments.filter {
+            it.parsedMode == TournamentMode.FULL_MAP &&
+                it.parsedStatus != TournamentStatus.CANCELLED
+        }
+    }
+    var selectedTourId by remember { mutableStateOf<String?>(null) }
+    val activeTour = fullMapTours.firstOrNull { it.id == selectedTourId } ?: fullMapTours.firstOrNull()
+    val usersById = remember(allUsers) { allUsers.associateBy { it.userId } }
+
+    LaunchedEffect(activeTour?.id) {
+        if (activeTour != null) {
+            onSelectTournament(activeTour.id)
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (fullMapTours.isEmpty()) {
+            item {
+                EmptyArenaBox(
+                    icon = { Icon(Icons.Default.GridView, null, tint = SolarAmber, modifier = Modifier.size(36.dp)) },
+                    title = "No Full Map rooms yet",
+                    subtitle = "Create a Full Map tournament from the Staff panel to manage slots & winner rewards here."
+                )
+            }
+        } else {
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(fullMapTours, key = { it.id }) { tour ->
+                        FilterChip(
+                            selected = activeTour?.id == tour.id,
+                            onClick = {
+                                selectedTourId = tour.id
+                                onSelectTournament(tour.id)
+                            },
+                            label = {
+                                Text("${tour.title} (${tour.joinedCount}/${tour.maxSlots}) • ₹${tour.perKillReward}/Kill")
+                            }
+                        )
+                    }
+                }
+            }
+            if (activeTour != null) {
+                item {
+                    val settledTotal = selectedRegistrations.sumOf { it.totalPayout }
+                    val commAmt = (activeTour.grossCurrentPool * activeTour.commissionPercent) / 100L
+                    Surface(
+                        color = CarbonSurface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(activeTour.title, style = MaterialTheme.typography.titleMedium, color = SolarGold)
+                            Text(
+                                "Per Kill: ₹${activeTour.perKillReward} • Commission: ${activeTour.commissionPercent}% (₹$commAmt)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                            Text(
+                                "Total Credited So Far: ₹$settledTotal",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EmeraldWin
+                            )
+                            Button(
+                                onClick = { onCompleteAndArchiveMatch(activeTour) },
+                                enabled = !isBusy,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = TacticalCyan,
+                                    contentColor = ObsidianBg
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .testTag("admin_complete_archive_${activeTour.id}")
+                            ) {
+                                Icon(Icons.Default.Check, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Complete & Archive (All Coins Distributed)", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+                item(key = "admin_slot_sheet_${activeTour.id}") {
+                    FullMapStaffSlotSettlement(
+                        tournament = activeTour,
+                        registrations = selectedRegistrations,
+                        playerEmailsById = usersById.mapValues { it.value.email },
+                        isBusy = isBusy,
+                        onSettle = { reg, kills, bonus ->
+                            onSettleManualKills(activeTour, reg, kills, bonus)
+                        }
+                    )
+                }
+            }
         }
     }
 }
@@ -211,6 +382,7 @@ private fun EconomicsConfigTab(
     var commission by remember(appConfig) { mutableStateOf(appConfig.commissionPercent.toString()) }
     var minDeposit by remember(appConfig) { mutableStateOf(appConfig.minDeposit.toString()) }
     var minWithdraw by remember(appConfig) { mutableStateOf(appConfig.minWithdrawal.toString()) }
+    var referralBonus by remember(appConfig) { mutableStateOf(appConfig.referralBonus.toString()) }
     var esewaId by remember(appConfig) { mutableStateOf(appConfig.effectiveEsewaId) }
     var esewaName by remember(appConfig) { mutableStateOf(appConfig.effectiveEsewaName) }
     var esewaQrBase64 by remember(appConfig) { mutableStateOf(appConfig.esewaQrBase64) }
@@ -284,6 +456,14 @@ private fun EconomicsConfigTab(
                         )
                     }
                     OutlinedTextField(
+                        value = referralBonus,
+                        onValueChange = { if (it.all { c -> c.isDigit() }) referralBonus = it },
+                        label = { Text("Referral Bonus per Friend (₹ Play Cash)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_referral_bonus_input")
+                    )
+                    OutlinedTextField(
                         value = esewaId,
                         onValueChange = { esewaId = it },
                         label = { Text("Admin eSewa ID (Phone / Wallet)") },
@@ -356,6 +536,7 @@ private fun EconomicsConfigTab(
                                     commissionPercent = (commission.toLongOrNull() ?: 20L).coerceIn(0L, 50L),
                                     minDeposit = (minDeposit.toLongOrNull() ?: 30L).coerceAtLeast(1L),
                                     minWithdrawal = (minWithdraw.toLongOrNull() ?: 200L).coerceAtLeast(1L),
+                                    referralBonus = (referralBonus.toLongOrNull() ?: 10L).coerceIn(0L, 1000L),
                                     esewaId = cleanId,
                                     esewaAccountName = cleanName,
                                     esewaQrBase64 = esewaQrBase64,
@@ -385,6 +566,7 @@ private fun UsersManagementTab(
     isBusy: Boolean,
     onSetUserRole: (UserProfile, UserRole) -> Unit,
     onToggleBan: (UserProfile, Boolean) -> Unit,
+    onApplyManualPenalty: (UserProfile, String, Long, Long, String) -> Unit,
     onAdjustWallet: (UserProfile, Long, Long) -> Unit,
     onUpsertStaffEmail: (oldEmail: String?, newEmail: String, label: String) -> Unit,
     onRemoveStaffEmail: (email: String) -> Unit
@@ -392,6 +574,7 @@ private fun UsersManagementTab(
     var searchQuery by remember { mutableStateOf("") }
     var bannedOnlyFilter by remember { mutableStateOf(false) }
     var walletEditUser by remember { mutableStateOf<UserProfile?>(null) }
+    var manualPenaltyUser by remember { mutableStateOf<UserProfile?>(null) }
     var showAddStaffDialog by remember { mutableStateOf(false) }
     var editingStaffGrant by remember { mutableStateOf<StaffEmailGrant?>(null) }
     val bannedCount = remember(allUsers) { allUsers.count { it.isEffectivelyBanned() } }
@@ -613,6 +796,13 @@ private fun UsersManagementTab(
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary
                     )
+                    Text(
+                        "Ref Code: ${user.effectiveReferralCode} • Friends: ${user.referralCount} (₹${user.referralEarnings})" +
+                            (if (user.referredByCode.isNotBlank()) " • Referred By: ${user.referredByCode}" else "") +
+                            (if (user.agreementAccepted) " • Signed v${user.agreementVersion.ifBlank { "1.1" }}" else ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TacticalCyan
+                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         UserRole.entries.forEach { role ->
@@ -626,11 +816,18 @@ private fun UsersManagementTab(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = { walletEditUser = user }, enabled = !isBusy) {
-                            Text("Adjust Wallet", color = EmeraldWin)
+                            Text("Wallet", color = EmeraldWin)
+                        }
+                        TextButton(
+                            onClick = { manualPenaltyUser = user },
+                            enabled = !isBusy,
+                            modifier = Modifier.testTag("admin_manual_penalty_${user.userId}")
+                        ) {
+                            Text("Penalty", color = SolarAmber, fontWeight = FontWeight.Bold)
                         }
                         if (user.parsedRole == UserRole.STAFF && user.email.isNotBlank()) {
                             TextButton(
@@ -643,7 +840,7 @@ private fun UsersManagementTab(
                                 },
                                 enabled = !isBusy
                             ) {
-                                Text("Change Gmail", color = TacticalCyan)
+                                Text("Gmail", color = TacticalCyan)
                             }
                         }
                         if (user.banned) {
@@ -656,11 +853,11 @@ private fun UsersManagementTab(
                                 ),
                                 modifier = Modifier.testTag("remove_ban_${user.userId}")
                             ) {
-                                Text("Remove Ban", fontWeight = FontWeight.Bold)
+                                Text("Unban", fontWeight = FontWeight.Bold)
                             }
                         } else {
                             TextButton(onClick = { onToggleBan(user, true) }, enabled = !isBusy) {
-                                Text("Ban User", color = CrimsonFire)
+                                Text("Ban", color = CrimsonFire)
                             }
                         }
                     }
@@ -737,6 +934,194 @@ private fun UsersManagementTab(
                 TextButton(onClick = { walletEditUser = null }) { Text("Cancel") }
             }
         )
+    }
+
+    manualPenaltyUser?.let { target ->
+        ManualPenaltyDialog(
+            targetUser = target,
+            onDismiss = { manualPenaltyUser = null },
+            onApply = { penaltyType, durationHours, amount, reason ->
+                onApplyManualPenalty(target, penaltyType, durationHours, amount, reason)
+                manualPenaltyUser = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun AppUpdateControlTab(
+    appConfig: AppConfig,
+    isBusy: Boolean,
+    onSaveConfig: (AppConfig) -> Unit
+) {
+    var updateEnabled by remember(appConfig) { mutableStateOf(appConfig.updateEnabled) }
+    var forceRequired by remember(appConfig) { mutableStateOf(appConfig.updateForceRequired) }
+    var versionCodeText by remember(appConfig) { mutableStateOf(appConfig.latestVersionCode.toString()) }
+    var versionNameText by remember(appConfig) { mutableStateOf(appConfig.latestVersionName) }
+    var downloadUrl by remember(appConfig) { mutableStateOf(appConfig.updateDownloadUrl) }
+    var updateMessage by remember(appConfig) { mutableStateOf(appConfig.updateMessage) }
+
+    val parsedCode = (versionCodeText.toLongOrNull() ?: 1L).coerceIn(1L, 1000000L)
+    val cleanUrl = downloadUrl.trim()
+    val urlLooksValid = cleanUrl.isEmpty() || cleanUrl.startsWith("https://", ignoreCase = true) || cleanUrl.startsWith("http://", ignoreCase = true)
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Surface(
+                color = SlateCard,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, if (updateEnabled) EmeraldWin.copy(alpha = 0.65f) else BorderSteel),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SystemUpdate,
+                            contentDescription = "App Update Control",
+                            tint = SolarAmber,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Text("Admin App Update Control", style = MaterialTheme.typography.titleMedium, color = SolarAmber)
+                            Text(
+                                "Installed Build: v${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TacticalCyan
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Enable App Update Prompt", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                            Text("Users on older builds see an automatic Update dialog on open.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        }
+                        Switch(
+                            checked = updateEnabled,
+                            onCheckedChange = { updateEnabled = it },
+                            modifier = Modifier.testTag("admin_update_enabled_switch")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Force Update (Required)", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                            Text("Blocks older versions until user taps Update Now (Admin can bypass).", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        }
+                        Switch(
+                            checked = forceRequired,
+                            onCheckedChange = { forceRequired = it },
+                            modifier = Modifier.testTag("admin_update_force_switch")
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = versionCodeText,
+                            onValueChange = { if (it.all { c -> c.isDigit() } && it.length <= 6) versionCodeText = it },
+                            label = { Text("Latest Version Code") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("admin_update_version_code_input")
+                        )
+                        OutlinedTextField(
+                            value = versionNameText,
+                            onValueChange = { if (it.length <= 40) versionNameText = it },
+                            label = { Text("Version Name") },
+                            placeholder = { Text("e.g. 1.1") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("admin_update_version_name_input")
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = downloadUrl,
+                        onValueChange = { if (it.length <= 500) downloadUrl = it },
+                        label = { Text("Latest APK Download Link (https://...)") },
+                        placeholder = { Text("https://your-site.com/fire8-latest.apk") },
+                        singleLine = true,
+                        isError = !urlLooksValid,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_update_url_input")
+                    )
+                    if (!urlLooksValid) {
+                        Text(
+                            "Enter a valid link starting with https:// or http://",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CrimsonFire
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = updateMessage,
+                        onValueChange = { if (it.length <= 500) updateMessage = it },
+                        label = { Text("Update Message / What's New") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_update_message_input")
+                    )
+
+                    Surface(
+                        color = CarbonSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, BorderSteel),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "How updates reach other devices: Upload your new APK (higher versionCode) to your website or drive link, paste the link above, set Latest Version Code higher than the old app, switch Enable ON, and tap Publish. Every player opening the old app will immediately get the Update Now prompt.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            onSaveConfig(
+                                appConfig.copy(
+                                    updateEnabled = updateEnabled,
+                                    updateForceRequired = forceRequired,
+                                    latestVersionCode = parsedCode,
+                                    latestVersionName = versionNameText.trim().ifBlank { "1.0" },
+                                    updateDownloadUrl = cleanUrl,
+                                    updateMessage = updateMessage.trim()
+                                )
+                            )
+                        },
+                        enabled = !isBusy && urlLooksValid && (!updateEnabled || cleanUrl.isNotBlank()),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SolarAmber,
+                            contentColor = ObsidianBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("save_app_update_button")
+                    ) {
+                        Text("Publish App Update Settings", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
     }
 }
 

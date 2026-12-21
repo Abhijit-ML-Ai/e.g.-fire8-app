@@ -46,11 +46,19 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.firebase.signOut
 import com.example.data.model.AppConfig
+import com.example.data.model.DisputeCategory
+import com.example.data.model.DisputeTicket
+import com.example.data.model.ReferralRecord
+import com.example.data.model.Registration
 import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
 import com.example.data.repository.ArenaRepository
 import com.example.ui.components.EditIdentityDialog
+import com.example.ui.components.RaiseDisputeDialog
+import com.example.ui.components.ReferralProgramCard
 import com.example.ui.components.RoleBadge
+import com.example.ui.components.StatusBadge
+import com.example.ui.components.UserDisputesCard
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CarbonSurface
 import com.example.ui.theme.CrimsonFire
@@ -70,13 +78,21 @@ private data class PolicyItem(val title: String, val body: String)
 fun ProfileAndPoliciesScreen(
     profile: UserProfile?,
     appConfig: AppConfig,
-    onSaveIdentity: (String, String, String) -> Unit
+    myReferrals: List<ReferralRecord> = emptyList(),
+    myDisputes: List<DisputeTicket> = emptyList(),
+    myRegistrations: List<Registration> = emptyList(),
+    isBusy: Boolean = false,
+    onSaveIdentity: (String, String, String) -> Unit,
+    onRedeemReferralCode: (String) -> Unit = {},
+    onSubmitDispute: (DisputeCategory, String, String, String, String, String) -> Unit = { _, _, _, _, _, _ -> },
+    onShowMessage: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var showEditIdentity by remember { mutableStateOf(false) }
+    var showRaiseDispute by remember { mutableStateOf(false) }
     var expandedPolicyTitle by remember { mutableStateOf<String?>("Fair Play & Anti-Hack Policy") }
 
     val policies = remember(appConfig) {
@@ -155,6 +171,12 @@ fun ProfileAndPoliciesScreen(
                                 InfoRow("Free Fire IGN", profile.inGameName.ifBlank { "Not Set" })
                                 InfoRow("Free Fire UID", profile.ffUid.ifBlank { "Not Set" })
                                 InfoRow("Linked Gmail", profile.email)
+                                if (profile.agreementAccepted) {
+                                    InfoRow(
+                                        "User Agreement",
+                                        "Signed v${profile.agreementVersion.ifBlank { "1.1" }} (${profile.agreementSignatureName.ifBlank { "Verified" }})"
+                                    )
+                                }
                             }
                         }
 
@@ -181,6 +203,27 @@ fun ProfileAndPoliciesScreen(
                         }
                     }
                 }
+            }
+
+            // Referral ("Reference") Program Card
+            item {
+                ReferralProgramCard(
+                    profile = profile,
+                    referralBonusAmount = appConfig.referralBonus,
+                    myReferrals = myReferrals,
+                    isBusy = isBusy,
+                    onRedeemCode = onRedeemReferralCode,
+                    onShowMessage = onShowMessage
+                )
+            }
+
+            // User Disputes & Support Section
+            item {
+                UserDisputesCard(
+                    disputes = myDisputes,
+                    isBusy = isBusy,
+                    onOpenRaiseDispute = { showRaiseDispute = true }
+                )
             }
         }
 
@@ -260,6 +303,18 @@ fun ProfileAndPoliciesScreen(
             onSave = { name, ign, uid ->
                 onSaveIdentity(name, ign, uid)
                 showEditIdentity = false
+            }
+        )
+    }
+
+    if (showRaiseDispute && profile != null) {
+        RaiseDisputeDialog(
+            recentMatches = myRegistrations,
+            isBusy = isBusy,
+            onDismiss = { showRaiseDispute = false },
+            onSubmit = { category, subject, description, tourId, tourTitle, proof ->
+                onSubmitDispute(category, subject, description, tourId, tourTitle, proof)
+                showRaiseDispute = false
             }
         )
     }

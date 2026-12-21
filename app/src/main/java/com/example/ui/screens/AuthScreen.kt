@@ -56,6 +56,8 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.firebase.attemptAutoSignIn
 import com.example.data.firebase.onGoogleSignInClicked
+import com.example.ui.components.AgreementAndSignatureDialog
+import com.example.ui.components.AgreementCheckboxBar
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CrimsonFire
 import com.example.ui.theme.EmeraldWin
@@ -66,6 +68,7 @@ import com.example.ui.theme.SolarGold
 import com.example.ui.theme.TacticalCyan
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.LoginAgreementStore
 
 @Composable
 fun AuthScreen(
@@ -75,17 +78,28 @@ fun AuthScreen(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
+    val savedAcceptance = remember(context) { LoginAgreementStore.getSavedAcceptance(context) }
+    var isAgreementChecked by remember { mutableStateOf(savedAcceptance != null) }
+    var signatureType by remember { mutableStateOf(savedAcceptance?.signatureType ?: "DRAWN") }
+    var signatureName by remember { mutableStateOf(savedAcceptance?.signatureName ?: "") }
+    var signatureData by remember { mutableStateOf(savedAcceptance?.signatureData ?: "") }
+    var showAgreementDialog by remember { mutableStateOf(false) }
+
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    val hasSignedAgreement = signatureData.isNotBlank() && isAgreementChecked
+
     LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = {},
-            scope = scope
-        )
+        if (savedAcceptance != null) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = onAuthSuccess,
+                onUnauthenticated = {},
+                scope = scope
+            )
+        }
     }
 
     Box(
@@ -166,8 +180,8 @@ fun AuthScreen(
                 FeatureRow(
                     icon = Icons.Default.EmojiEvents,
                     tint = EmeraldWin,
-                    title = "Booyah Prizes • 20% Pool Commission",
-                    subtitle = "Upload winning screenshot proof for verified Staff prize payouts"
+                    title = "Booyah Prizes & Refer-to-Earn Bonus",
+                    subtitle = "Upload winning proof for fast payouts & invite friends for Play Cash"
                 )
                 FeatureRow(
                     icon = Icons.Default.AccountBalanceWallet,
@@ -195,6 +209,11 @@ fun AuthScreen(
 
             Button(
                 onClick = {
+                    if (!hasSignedAgreement) {
+                        errorMessage = "Please read the Terms & Privacy Policy and add your signature first."
+                        showAgreementDialog = true
+                        return@Button
+                    }
                     errorMessage = null
                     isLoading = true
                     onGoogleSignInClicked(
@@ -216,8 +235,8 @@ fun AuthScreen(
                 },
                 enabled = !isLoading,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = SolarAmber,
-                    contentColor = ObsidianBg
+                    containerColor = if (hasSignedAgreement) SolarAmber else BorderSteel,
+                    contentColor = if (hasSignedAgreement) ObsidianBg else TextPrimary
                 ),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -235,13 +254,50 @@ fun AuthScreen(
                     Text("Signing in...", style = MaterialTheme.typography.titleMedium)
                 } else {
                     Text(
-                        text = stringResource(R.string.sign_in_google),
+                        text = if (hasSignedAgreement) stringResource(R.string.sign_in_google) else "Read & Sign Agreement to Login",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
+
+            // Bottom Agreement Bar
+            AgreementCheckboxBar(
+                checked = hasSignedAgreement,
+                onToggleCheck = {
+                    if (signatureData.isBlank()) {
+                        showAgreementDialog = true
+                    } else {
+                        isAgreementChecked = !isAgreementChecked
+                        if (isAgreementChecked) errorMessage = null
+                    }
+                },
+                onOpenAgreement = { showAgreementDialog = true }
+            )
         }
+    }
+
+    if (showAgreementDialog) {
+        AgreementAndSignatureDialog(
+            initialSignatureType = signatureType,
+            initialSignatureName = if (signatureType == "TYPED") signatureName else "",
+            onSigned = { result ->
+                signatureType = result.signatureType
+                signatureName = result.signatureName
+                signatureData = result.signatureData
+                isAgreementChecked = true
+                errorMessage = null
+                LoginAgreementStore.saveAcceptance(
+                    context = context,
+                    version = result.version,
+                    signatureType = result.signatureType,
+                    signatureName = result.signatureName,
+                    signatureData = result.signatureData
+                )
+                showAgreementDialog = false
+            },
+            onDismiss = { showAgreementDialog = false }
+        )
     }
 }
 

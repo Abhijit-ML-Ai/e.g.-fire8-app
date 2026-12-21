@@ -88,6 +88,17 @@ service cloud.firestore {
              (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 200)) &&
              (!('lastRefundTourId' in data) || (data.lastRefundTourId is string && data.lastRefundTourId.size() <= 128)) &&
              (!('lastWinTourId' in data) || (data.lastWinTourId is string && data.lastWinTourId.size() <= 128)) &&
+             (!('agreementAccepted' in data) || data.agreementAccepted is bool) &&
+             (!('agreementVersion' in data) || (data.agreementVersion is string && data.agreementVersion.size() <= 24)) &&
+             (!('agreementSignatureType' in data) || data.agreementSignatureType in ['', 'DRAWN', 'TYPED']) &&
+             (!('agreementSignatureName' in data) || (data.agreementSignatureName is string && data.agreementSignatureName.size() <= 80)) &&
+             (!('agreementSignatureData' in data) || (data.agreementSignatureData is string && data.agreementSignatureData.size() <= 12000)) &&
+             (!('agreementAcceptedAt' in data) || data.agreementAcceptedAt == null || data.agreementAcceptedAt is timestamp) &&
+             (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 24)) &&
+             (!('referredByUid' in data) || (data.referredByUid is string && data.referredByUid.size() <= 128)) &&
+             (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 24)) &&
+             (!('referralCount' in data) || (data.referralCount is int && data.referralCount >= 0 && data.referralCount <= 100000)) &&
+             (!('referralEarnings' in data) || (data.referralEarnings is int && data.referralEarnings >= 0 && data.referralEarnings <= 10000000)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -113,7 +124,30 @@ service cloud.firestore {
              (!('banType' in data) || data.banType in ['', 'TEMPORARY', 'PERMANENT']) &&
              (!('banUntil' in data) || data.banUntil == null || data.banUntil is timestamp) &&
              (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 200)) &&
+             (!('agreementAccepted' in data) || data.agreementAccepted is bool) &&
+             (!('agreementVersion' in data) || (data.agreementVersion is string && data.agreementVersion.size() <= 24)) &&
+             (!('agreementSignatureType' in data) || data.agreementSignatureType in ['', 'DRAWN', 'TYPED']) &&
+             (!('agreementSignatureName' in data) || (data.agreementSignatureName is string && data.agreementSignatureName.size() <= 80)) &&
+             (!('agreementSignatureData' in data) || (data.agreementSignatureData is string && data.agreementSignatureData.size() <= 12000)) &&
+             (!('agreementAcceptedAt' in data) || data.agreementAcceptedAt == null || data.agreementAcceptedAt is timestamp) &&
+             (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 24)) &&
+             (!('referredByUid' in data) || (data.referredByUid is string && data.referredByUid.size() <= 128)) &&
+             (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 24)) &&
+             (!('referralCount' in data) || (data.referralCount is int && data.referralCount >= 0 && data.referralCount <= 100000)) &&
+             (!('referralEarnings' in data) || (data.referralEarnings is int && data.referralEarnings >= 0 && data.referralEarnings <= 10000000)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRefCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 24 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function expectedReferralBonus() {
+      return (exists(/databases/$(database)/documents/app_config/settings) &&
+              ('referralBonus' in get(/databases/$(database)/documents/app_config/settings).data) &&
+              get(/databases/$(database)/documents/app_config/settings).data.referralBonus is int)
+        ? get(/databases/$(database)/documents/app_config/settings).data.referralBonus
+        : 10;
     }
 
     function isValidRoleGrant(data, targetUid) {
@@ -154,6 +188,13 @@ service cloud.firestore {
              data.walletPolicy is string && data.walletPolicy.size() <= 4000 &&
              data.refundPolicy is string && data.refundPolicy.size() <= 4000 &&
              data.privacyPolicy is string && data.privacyPolicy.size() <= 4000 &&
+             (!('updateEnabled' in data) || data.updateEnabled is bool) &&
+             (!('referralBonus' in data) || (data.referralBonus is int && data.referralBonus >= 0 && data.referralBonus <= 1000)) &&
+             (!('latestVersionCode' in data) || (data.latestVersionCode is int && data.latestVersionCode >= 1 && data.latestVersionCode <= 1000000)) &&
+             (!('latestVersionName' in data) || (data.latestVersionName is string && data.latestVersionName.size() <= 40)) &&
+             (!('updateForceRequired' in data) || data.updateForceRequired is bool) &&
+             (!('updateDownloadUrl' in data) || (data.updateDownloadUrl is string && data.updateDownloadUrl.size() <= 500)) &&
+             (!('updateMessage' in data) || (data.updateMessage is string && data.updateMessage.size() <= 500)) &&
              data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
              data.updatedAt is timestamp && data.updatedAt <= request.time &&
              data.keys().hasAll([
@@ -163,11 +204,14 @@ service cloud.firestore {
                'walletPolicy', 'refundPolicy', 'privacyPolicy', 'updatedBy', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
-               'perKillReward', 'commissionPercent', 'minDeposit', 'minWithdrawal',
+               'perKillReward', 'commissionPercent', 'minDeposit', 'minWithdrawal', 'referralBonus',
                'upiId', 'upiDisplayName', 'esewaId', 'esewaAccountName', 'esewaQrBase64',
                'supportEmail', 'announcement',
                'fairPlayPolicy', 'roomRulesPolicy', 'commissionPolicy',
-               'walletPolicy', 'refundPolicy', 'privacyPolicy', 'updatedBy', 'updatedAt'
+               'walletPolicy', 'refundPolicy', 'privacyPolicy',
+               'updateEnabled', 'latestVersionCode', 'latestVersionName',
+               'updateForceRequired', 'updateDownloadUrl', 'updateMessage',
+               'updatedBy', 'updatedAt'
              ]);
     }
 
@@ -201,6 +245,7 @@ service cloud.firestore {
              (!('winnerUserId' in data) || (data.winnerUserId is string && data.winnerUserId.size() <= 128)) &&
              (!('loserUserId' in data) || (data.loserUserId is string && data.loserUserId.size() <= 128)) &&
              (!('resultDisputed' in data) || data.resultDisputed is bool) &&
+             (!('slotSheet' in data) || (data.slotSheet is map && data.slotSheet.size() <= 100)) &&
              (!('opponentJoinedAt' in data) || (data.opponentJoinedAt is timestamp && data.opponentJoinedAt <= request.time)) &&
              (!('cancelledAt' in data) || (data.cancelledAt is timestamp && data.cancelledAt <= request.time)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -218,7 +263,7 @@ service cloud.firestore {
                'createdByName', 'creatorRole', 'csRounds', 'csDefaultCoin',
                'csLimitedAmmo', 'csCharacterSkill', 'csGunAttributes', 'csFallDamage',
                'csAirdrop', 'csAllGuns', 'csAllowedGuns',
-               'winnerUserId', 'loserUserId', 'resultDisputed', 'opponentJoinedAt', 'cancelledAt',
+               'winnerUserId', 'loserUserId', 'resultDisputed', 'slotSheet', 'opponentJoinedAt', 'cancelledAt',
                'createdAt', 'updatedAt'
              ]);
     }
@@ -299,13 +344,14 @@ service cloud.firestore {
              data.userEmail is string && data.userEmail.size() <= 150 &&
              data.inGameName is string && data.inGameName.size() <= 32 &&
              data.ffUid is string && data.ffUid.size() <= 24 &&
-             data.type in ['DEPOSIT', 'WITHDRAWAL', 'ENTRY_FEE', 'WINNING', 'REFUND', 'PENALTY'] &&
+             data.type in ['DEPOSIT', 'WITHDRAWAL', 'ENTRY_FEE', 'WINNING', 'REFUND', 'PENALTY', 'REFERRAL_BONUS'] &&
              data.amount is int && data.amount >= 0 && data.amount <= 1000000 &&
              data.status in ['PENDING', 'APPROVED', 'REJECTED', 'COMPLETED'] &&
              (!('upiId' in data) || (data.upiId is string && data.upiId.size() <= 100)) &&
              (!('esewaId' in data) || (data.esewaId is string && data.esewaId.size() <= 100)) &&
              (!('esewaName' in data) || (data.esewaName is string && data.esewaName.size() <= 80)) &&
              (!('utrNumber' in data) || (data.utrNumber is string && data.utrNumber.size() <= 60)) &&
+             (!('proofScreenshotBase64' in data) || (data.proofScreenshotBase64 is string && data.proofScreenshotBase64.size() <= 350000)) &&
              (!('tournamentId' in data) || (data.tournamentId is string && data.tournamentId.size() <= 128)) &&
              data.note is string && data.note.size() <= 300 &&
              (!('processedBy' in data) || (data.processedBy is string && data.processedBy.size() <= 128)) &&
@@ -317,7 +363,7 @@ service cloud.firestore {
              ]) &&
              data.keys().hasOnly([
                'userId', 'userEmail', 'inGameName', 'ffUid', 'type', 'amount', 'status',
-               'upiId', 'esewaId', 'esewaName', 'utrNumber', 'tournamentId', 'note', 'processedBy', 'createdAt', 'updatedAt'
+               'upiId', 'esewaId', 'esewaName', 'utrNumber', 'proofScreenshotBase64', 'tournamentId', 'note', 'processedBy', 'createdAt', 'updatedAt'
              ]);
     }
 
@@ -388,8 +434,27 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt && (
                          (isOwner(userId) && (
-                           (!isCurrentlyBanned(existing()) && (
+                             (!isCurrentlyBanned(existing()) && (
                              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'inGameName', 'ffUid', 'updatedAt']) ||
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'agreementAccepted', 'agreementVersion', 'agreementSignatureType',
+                               'agreementSignatureName', 'agreementSignatureData', 'agreementAcceptedAt', 'updatedAt'
+                             ]) ||
+                             ((!('referralCode' in existing()) || existing().referralCode == '') &&
+                              ('referralCode' in incoming()) && isValidRefCode(incoming().referralCode) &&
+                              incoming().diff(existing()).affectedKeys().hasOnly(['referralCode', 'updatedAt'])) ||
+                             ((!('referredByUid' in existing()) || existing().referredByUid == '') &&
+                              ('referredByUid' in incoming()) && incoming().referredByUid != userId &&
+                              ('referredByCode' in incoming()) && isValidRefCode(incoming().referredByCode) &&
+                              !exists(/databases/$(database)/documents/referrals/$(userId)) &&
+                              existsAfter(/databases/$(database)/documents/referrals/$(userId)) &&
+                              getAfter(/databases/$(database)/documents/referrals/$(userId)).data.referrerUid == incoming().referredByUid &&
+                              getAfter(/databases/$(database)/documents/referrals/$(userId)).data.referrerCode == incoming().referredByCode &&
+                              incoming().walletBalance == existing().walletBalance + expectedReferralBonus() &&
+                              incoming().referralEarnings == (('referralEarnings' in existing()) ? existing().referralEarnings : 0) + expectedReferralBonus() &&
+                              incoming().diff(existing()).affectedKeys().hasOnly([
+                                'walletBalance', 'referredByUid', 'referredByCode', 'referralEarnings', 'updatedAt'
+                              ])) ||
                              (incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'winningBalance', 'matchesPlayed', 'updatedAt']) &&
                               incoming().walletBalance <= existing().walletBalance &&
                               incoming().winningBalance <= existing().winningBalance &&
@@ -417,6 +482,16 @@ service cloud.firestore {
                               'banned', 'banType', 'banUntil', 'banReason', 'updatedAt'
                             ]))
                          )) ||
+                         (request.auth.uid != userId &&
+                          !exists(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+                          existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+                          getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerUid == userId &&
+                          incoming().walletBalance == existing().walletBalance + expectedReferralBonus() &&
+                          incoming().referralCount == (('referralCount' in existing()) ? existing().referralCount : 0) + 1 &&
+                          incoming().referralEarnings == (('referralEarnings' in existing()) ? existing().referralEarnings : 0) + expectedReferralBonus() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'walletBalance', 'referralCount', 'referralEarnings', 'updatedAt'
+                          ])) ||
                          (('lastWinTourId' in incoming()) &&
                           incoming().lastWinTourId is string &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['winningBalance', 'totalEarnings', 'lastWinTourId', 'updatedAt']) &&
@@ -540,10 +615,18 @@ service cloud.firestore {
                         (incoming().commissionPercent == 20 && incoming().mode == 'CLASH_SQUAD')) &&
                        isValidTournamentUpdateCore(incoming()) && (
                          (existing().status == 'UPCOMING' &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['joinedCount', 'opponentJoinedAt', 'updatedAt']) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['joinedCount', 'opponentJoinedAt', 'slotSheet', 'updatedAt']) &&
                           incoming().joinedCount == existing().joinedCount + 1 &&
                           (!('opponentJoinedAt' in incoming().diff(existing()).affectedKeys()) ||
-                           (existing().joinedCount == 1 && incoming().opponentJoinedAt is timestamp && incoming().opponentJoinedAt <= request.time))) ||
+                           (existing().joinedCount == 1 && incoming().opponentJoinedAt is timestamp && incoming().opponentJoinedAt <= request.time)) &&
+                          (!('slotSheet' in incoming().diff(existing()).affectedKeys()) ||
+                           (existing().mode == 'FULL_MAP' &&
+                            incoming().slotSheet is map &&
+                            incoming().slotSheet.size() <= existing().maxSlots &&
+                            ((!('slotSheet' in existing()) && incoming().slotSheet.size() == 1) ||
+                             (('slotSheet' in existing()) &&
+                              incoming().slotSheet.diff(existing().slotSheet).affectedKeys().size() == 1 &&
+                              incoming().slotSheet.diff(existing().slotSheet).addedKeys().size() == 1))))) ||
                          (existing().mode == 'CLASH_SQUAD' && existing().roomRevealed == true && existing().status in ['UPCOMING', 'LIVE'] && (
                            (incoming().diff(existing()).affectedKeys().hasOnly(['winnerUserId', 'updatedAt']) &&
                             (!('winnerUserId' in existing()) || existing().winnerUserId == '') &&
@@ -556,8 +639,8 @@ service cloud.firestore {
                             incoming().loserUserId == request.auth.uid &&
                             isFirstLostTournamentUpdate(tournamentId)) ||
                            (incoming().diff(existing()).affectedKeys().hasOnly(['resultDisputed', 'updatedAt']) &&
-                            ('winnerUserId' in existing()) && existing().winnerUserId != '' &&
-                            existing().winnerUserId != request.auth.uid &&
+                            ((('winnerUserId' in existing()) && existing().winnerUserId != '' && existing().winnerUserId != request.auth.uid) ||
+                             (('resultDisputed' in existing()) && existing().resultDisputed == true)) &&
                             ('resultDisputed' in incoming()) &&
                             incoming().resultDisputed == true &&
                             isSecondWonDisputeUpdate(tournamentId)) ||
@@ -583,8 +666,8 @@ service cloud.firestore {
                           (incoming().status == existing().status ||
                            (existing().status == 'UPCOMING' && incoming().roomRevealed == true && incoming().status == 'LIVE')) &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
-                            'title', 'mapName', 'teamType', 'maxSlots', 'winningPrize',
-                            'roomRevealed', 'status', 'scheduledTimeText', 'rulesSummary',
+                            'mapName', 'teamType', 'maxSlots', 'winningPrize',
+                            'roomRevealed', 'status', 'scheduledTimeText',
                             'csRounds', 'csDefaultCoin', 'csLimitedAmmo', 'csCharacterSkill',
                             'csGunAttributes', 'csFallDamage', 'csAirdrop', 'csAllGuns',
                             'csAllowedGuns', 'updatedAt'
@@ -628,9 +711,7 @@ service cloud.firestore {
       }
 
       allow delete: if isValidId(tournamentId) &&
-                       (isAdmin() ||
-                        (isStaff() &&
-                         (existing().status in ['CANCELLED', 'COMPLETED'] || existing().joinedCount == 0)) ||
+                       (isStaffOrAdmin() ||
                         (existing().status == 'CANCELLED' &&
                          isOwner(existing().createdBy) && existing().joinedCount <= 1) ||
                         isCompletedParticipantDelete(existing()));
@@ -649,13 +730,9 @@ service cloud.firestore {
                                  credId == 'access' &&
                                  isValidRoomCredentials(incoming());
         allow delete: if isValidId(tournamentId) &&
-                         (isAdmin() ||
-                          (isStaff() && !exists(/databases/$(database)/documents/tournaments/$(tournamentId))) ||
+                         (isStaffOrAdmin() ||
                           (exists(/databases/$(database)/documents/tournaments/$(tournamentId)) &&
-                           ((isStaff() &&
-                             (get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.status in ['CANCELLED', 'COMPLETED'] ||
-                              get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.joinedCount == 0)) ||
-                            (get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.status == 'CANCELLED' &&
+                           ((get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.status == 'CANCELLED' &&
                              isTournamentCreator(tournamentId) &&
                              get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.joinedCount <= 1) ||
                             isCompletedParticipantDelete(get(/databases/$(database)/documents/tournaments/$(tournamentId)).data))));
@@ -750,13 +827,9 @@ service cloud.firestore {
                            (isStaffOrAdmin() && isValidRegistration(incoming()))
                          );
         allow delete: if isValidId(tournamentId) && isValidId(userId) &&
-                         (isAdmin() ||
-                          (isStaff() && !exists(/databases/$(database)/documents/tournaments/$(tournamentId))) ||
+                         (isStaffOrAdmin() ||
                           (exists(/databases/$(database)/documents/tournaments/$(tournamentId)) &&
-                           ((isStaff() &&
-                             (get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.status in ['CANCELLED', 'COMPLETED'] ||
-                              get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.joinedCount == 0)) ||
-                            (get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.status == 'CANCELLED' &&
+                           ((get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.status == 'CANCELLED' &&
                              isOwner(userId) && isTournamentCreator(tournamentId) &&
                              get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.joinedCount <= 1) ||
                             isCompletedParticipantDelete(get(/databases/$(database)/documents/tournaments/$(tournamentId)).data))));
@@ -804,7 +877,10 @@ service cloud.firestore {
                        isValidId(txId) &&
                        isValidTransaction(incoming()) && (
                          (incoming().userId == request.auth.uid && (
-                           (incoming().type == 'DEPOSIT' && incoming().status == 'PENDING') ||
+                           (incoming().type == 'DEPOSIT' && incoming().status == 'PENDING' &&
+                            ('proofScreenshotBase64' in incoming()) &&
+                            incoming().proofScreenshotBase64 is string &&
+                            incoming().proofScreenshotBase64.size() > 0) ||
                            (incoming().type == 'WITHDRAWAL' && incoming().status == 'PENDING') ||
                            (incoming().type == 'ENTRY_FEE' && incoming().status == 'COMPLETED') ||
                            (incoming().type == 'REFUND' && incoming().status == 'COMPLETED' &&
@@ -814,6 +890,12 @@ service cloud.firestore {
                          (incoming().type == 'WINNING' && incoming().status == 'COMPLETED' &&
                           ('tournamentId' in incoming()) && isValidId(incoming().tournamentId) &&
                           isValidAutoWinTx()) ||
+                         (incoming().type == 'REFERRAL_BONUS' && incoming().status == 'COMPLETED' &&
+                          !exists(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+                          existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+                          incoming().amount == expectedReferralBonus() &&
+                          (incoming().userId == request.auth.uid ||
+                           incoming().userId == getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerUid)) ||
                          isStaffOrAdmin()
                        );
 
@@ -874,6 +956,106 @@ service cloud.firestore {
                                   getAfter(/databases/$(database)/documents/tournaments/$(matchId)).data.status == 'COMPLETED') ||
                                  isStaffOrAdmin()
                                );
+      allow delete: if isAdmin();
+    }
+
+    // 7. Referral Code Lookup (non-PII code -> ownerUid mapping)
+    function isValidReferralCodeDoc(data, code) {
+      return data.code is string && data.code == code && isValidRefCode(code) &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() <= 80 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.keys().hasAll(['code', 'ownerUid', 'ownerName', 'createdAt']) &&
+             data.keys().hasOnly(['code', 'ownerUid', 'ownerName', 'createdAt']);
+    }
+
+    match /referral_codes/{code} {
+      allow get: if isSignedIn() && isValidRefCode(code);
+      allow list: if isStaffOrAdmin();
+      allow create: if isSignedIn() &&
+                       isValidRefCode(code) &&
+                       isValidReferralCodeDoc(incoming(), code) &&
+                       incoming().ownerUid == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    // 8. Referral Redemptions (one per new player, atomic bonus credit)
+    function isValidReferralRecord(data, referredUid) {
+      return data.referrerUid is string && data.referrerUid.size() >= 1 && data.referrerUid.size() <= 128 &&
+             data.referrerCode is string && isValidRefCode(data.referrerCode) &&
+             data.referredUid is string && data.referredUid == referredUid &&
+             data.referredName is string && data.referredName.size() <= 80 &&
+             data.bonusAmount is int && data.bonusAmount == expectedReferralBonus() &&
+             data.bonusAmount >= 0 && data.bonusAmount <= 1000 &&
+             data.status == 'CREDITED' &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.keys().hasAll(['referrerUid', 'referrerCode', 'referredUid', 'referredName', 'bonusAmount', 'status', 'createdAt']) &&
+             data.keys().hasOnly(['referrerUid', 'referrerCode', 'referredUid', 'referredName', 'bonusAmount', 'status', 'createdAt']);
+    }
+
+    match /referrals/{referredUid} {
+      allow get: if isSignedIn() && isValidId(referredUid) &&
+                    (isOwner(referredUid) || resource.data.referrerUid == request.auth.uid || isStaffOrAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.referrerUid == request.auth.uid ||
+                      resource.data.referredUid == request.auth.uid ||
+                      isStaffOrAdmin());
+      allow create: if isSignedIn() &&
+                       isValidId(referredUid) &&
+                       isOwner(referredUid) &&
+                       isValidReferralRecord(incoming(), referredUid) &&
+                       incoming().referrerUid != request.auth.uid &&
+                       exists(/databases/$(database)/documents/referral_codes/$(incoming().referrerCode)) &&
+                       get(/databases/$(database)/documents/referral_codes/$(incoming().referrerCode)).data.ownerUid == incoming().referrerUid;
+      allow update, delete: if false;
+    }
+
+    // 9. User Disputes & Support Tickets
+    function isValidDispute(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userEmail is string && data.userEmail.size() <= 150 &&
+             data.inGameName is string && data.inGameName.size() <= 32 &&
+             data.ffUid is string && data.ffUid.size() <= 24 &&
+             data.tournamentId is string && data.tournamentId.size() <= 128 &&
+             data.tournamentTitle is string && data.tournamentTitle.size() <= 100 &&
+             data.category in ['MATCH_RESULT', 'ROOM_ISSUE', 'WALLET_DEPOSIT', 'WITHDRAWAL', 'BAN_APPEAL', 'REFERRAL', 'OTHER'] &&
+             data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 100 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 1500 &&
+             data.proofScreenshotBase64 is string && data.proofScreenshotBase64.size() <= 350000 &&
+             data.status in ['OPEN', 'IN_REVIEW', 'RESOLVED', 'REJECTED'] &&
+             data.adminResponse is string && data.adminResponse.size() <= 1000 &&
+             data.resolvedBy is string && data.resolvedBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             data.keys().hasAll([
+               'userId', 'userEmail', 'inGameName', 'ffUid', 'tournamentId', 'tournamentTitle',
+               'category', 'subject', 'description', 'proofScreenshotBase64',
+               'status', 'adminResponse', 'resolvedBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'userEmail', 'inGameName', 'ffUid', 'tournamentId', 'tournamentTitle',
+               'category', 'subject', 'description', 'proofScreenshotBase64',
+               'status', 'adminResponse', 'resolvedBy', 'createdAt', 'updatedAt'
+             ]);
+    }
+
+    match /disputes/{disputeId} {
+      allow get: if isSignedIn() && isValidId(disputeId) &&
+                    (resource.data.userId == request.auth.uid || isStaffOrAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.userId == request.auth.uid || isStaffOrAdmin());
+      allow create: if isSignedIn() &&
+                       isValidId(disputeId) &&
+                       isValidDispute(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().adminResponse == '' &&
+                       incoming().resolvedBy == '';
+      allow update: if isStaffOrAdmin() &&
+                       isValidId(disputeId) &&
+                       isValidDispute(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt;
       allow delete: if isAdmin();
     }
   }

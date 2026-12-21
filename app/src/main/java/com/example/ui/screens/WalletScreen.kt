@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +31,7 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -44,10 +49,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,10 +66,18 @@ import com.example.data.model.TransactionType
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WalletTransaction
+import androidx.compose.material3.OutlinedButton
 import com.example.ui.components.CopyableCredentialRow
 import com.example.ui.components.EmptyArenaBox
 import com.example.ui.components.EsewaQrCard
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.ZoomableProofDialog
+import com.example.ui.components.ZoomableProofThumbnail
+import com.example.ui.components.decodeQrBase64
+import com.example.ui.components.encodeUriToCompactQrBase64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CarbonSurface
 import com.example.ui.theme.CrimsonFire
@@ -82,7 +98,7 @@ fun WalletScreen(
     appConfig: AppConfig,
     transactionsState: UiState<List<WalletTransaction>>,
     isBusy: Boolean,
-    onDeposit: (amount: Long, txnRef: String, senderEsewaId: String, senderName: String) -> Unit,
+    onDeposit: (amount: Long, txnRef: String, senderEsewaId: String, senderName: String, proofScreenshotBase64: String) -> Unit,
     onWithdraw: (amount: Long, esewaId: String, esewaName: String) -> Unit,
     onShowMessage: (String) -> Unit,
     profileError: String? = null,
@@ -90,6 +106,7 @@ fun WalletScreen(
 ) {
     var showDepositDialog by remember { mutableStateOf(false) }
     var showWithdrawDialog by remember { mutableStateOf(false) }
+    var zoomedProof by remember { mutableStateOf<Pair<WalletTransaction, ImageBitmap>?>(null) }
 
     LazyColumn(
         modifier = Modifier
@@ -299,11 +316,23 @@ fun WalletScreen(
                     }
                 } else {
                     items(list, key = { it.id }) { tx ->
-                        TransactionCard(tx = tx)
+                        TransactionCard(
+                            tx = tx,
+                            onZoomProof = { bmp -> zoomedProof = tx to bmp }
+                        )
                     }
                 }
             }
         }
+    }
+
+    zoomedProof?.let { (tx, bmp) ->
+        ZoomableProofDialog(
+            title = "Deposit Proof • ₹${tx.amount}",
+            subtitle = "Ref: ${tx.utrNumber ?: "-"} • ${tx.parsedStatus.label}",
+            bitmap = bmp,
+            onDismiss = { zoomedProof = null }
+        )
     }
 
     if (showDepositDialog && profile != null) {
@@ -312,8 +341,8 @@ fun WalletScreen(
             isBusy = isBusy,
             onShowMessage = onShowMessage,
             onDismiss = { showDepositDialog = false },
-            onSubmit = { amount, txnRef, senderEsewaId, senderName ->
-                onDeposit(amount, txnRef, senderEsewaId, senderName)
+            onSubmit = { amount, txnRef, senderEsewaId, senderName, proofBase64 ->
+                onDeposit(amount, txnRef, senderEsewaId, senderName, proofBase64)
                 showDepositDialog = false
             }
         )
@@ -334,59 +363,74 @@ fun WalletScreen(
 }
 
 @Composable
-private fun TransactionCard(tx: WalletTransaction) {
+private fun TransactionCard(
+    tx: WalletTransaction,
+    onZoomProof: (ImageBitmap) -> Unit = {}
+) {
     val isCredit = tx.parsedType == TransactionType.DEPOSIT ||
         tx.parsedType == TransactionType.WINNING ||
-        tx.parsedType == TransactionType.REFUND
+        tx.parsedType == TransactionType.REFUND ||
+        tx.parsedType == TransactionType.REFERRAL_BONUS
     val statusColor = when (tx.parsedStatus) {
         TransactionStatus.APPROVED, TransactionStatus.COMPLETED -> EmeraldWin
         TransactionStatus.PENDING -> WarningYellow
         TransactionStatus.REJECTED -> CrimsonFire
     }
+    val proofBmp = remember(tx.proofScreenshotBase64) { decodeQrBase64(tx.proofScreenshotBase64) }
     Surface(
         color = SlateCard,
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, BorderSteel),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                color = (if (isCredit) EmeraldWin else CrimsonFire).copy(alpha = 0.14f),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.size(40.dp)
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (isCredit) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
-                        contentDescription = tx.parsedType.label,
-                        tint = if (isCredit) EmeraldWin else CrimsonFire,
-                        modifier = Modifier.size(20.dp)
+                Surface(
+                    color = (if (isCredit) EmeraldWin else CrimsonFire).copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isCredit) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
+                            contentDescription = tx.parsedType.label,
+                            tint = if (isCredit) EmeraldWin else CrimsonFire,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(tx.parsedType.label, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    Text(tx.note, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    if (!tx.utrNumber.isNullOrBlank()) {
+                        Text("eSewa Ref: ${tx.utrNumber}", style = MaterialTheme.typography.labelSmall, color = TacticalCyan)
+                    }
+                    if (!tx.effectiveEsewaId.isNullOrBlank()) {
+                        val namePart = tx.esewaName?.takeIf { it.isNotBlank() }?.let { " • $it" } ?: ""
+                        Text("eSewa ID: ${tx.effectiveEsewaId}$namePart", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    }
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "${if (isCredit) "+" else "-"}₹${tx.amount}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (isCredit) EmeraldWin else TextPrimary,
+                        fontWeight = FontWeight.Bold
                     )
+                    StatusBadge(text = tx.parsedStatus.label.uppercase(), color = statusColor)
                 }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(tx.parsedType.label, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                Text(tx.note, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                if (!tx.utrNumber.isNullOrBlank()) {
-                    Text("eSewa Ref: ${tx.utrNumber}", style = MaterialTheme.typography.labelSmall, color = TacticalCyan)
-                }
-                if (!tx.effectiveEsewaId.isNullOrBlank()) {
-                    val namePart = tx.esewaName?.takeIf { it.isNotBlank() }?.let { " • $it" } ?: ""
-                    Text("eSewa ID: ${tx.effectiveEsewaId}$namePart", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                }
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "${if (isCredit) "+" else "-"}₹${tx.amount}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (isCredit) EmeraldWin else TextPrimary,
-                    fontWeight = FontWeight.Bold
+            proofBmp?.let { bmp ->
+                ZoomableProofThumbnail(
+                    bitmap = bmp,
+                    label = "Payment Proof",
+                    contentDescription = "Tap to view deposit payment proof",
+                    onClick = { onZoomProof(bmp) },
+                    modifier = Modifier.fillMaxWidth()
                 )
-                StatusBadge(text = tx.parsedStatus.label.uppercase(), color = statusColor)
             }
         }
     }
@@ -399,19 +443,42 @@ private fun DepositEsewaDialog(
     isBusy: Boolean,
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit,
-    onSubmit: (amount: Long, txnRef: String, senderEsewaId: String, senderName: String) -> Unit
+    onSubmit: (amount: Long, txnRef: String, senderEsewaId: String, senderName: String, proofBase64: String) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var amountText by remember { mutableStateOf(appConfig.minDeposit.toString()) }
     var txnRefText by remember { mutableStateOf("") }
     var senderEsewaId by remember { mutableStateOf("") }
     var senderName by remember { mutableStateOf("") }
+    var proofBase64 by remember { mutableStateOf("") }
+    var isEncodingProof by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
     val amount = amountText.toLongOrNull() ?: 0L
+    val proofBmp = remember(proofBase64) { decodeQrBase64(proofBase64) }
     val presets = remember(appConfig.minDeposit) {
         listOf(appConfig.minDeposit, 100L, 250L, 500L)
             .filter { it >= appConfig.minDeposit }
             .distinct()
             .sorted()
+    }
+    val proofPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        isEncodingProof = true
+        scope.launch {
+            val encoded = withContext(Dispatchers.IO) {
+                encodeUriToCompactQrBase64(context, uri)
+            }
+            isEncodingProof = false
+            if (encoded != null) {
+                proofBase64 = encoded
+                validationError = null
+            } else {
+                validationError = "Could not load payment proof image. Please pick a clear eSewa screenshot."
+            }
+        }
     }
 
     AlertDialog(
@@ -486,6 +553,76 @@ private fun DepositEsewaDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Surface(
+                    color = CarbonSurface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (proofBmp != null) EmeraldWin.copy(alpha = 0.65f) else SolarAmber.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Payment Proof Screenshot *",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (proofBmp != null) EmeraldWin else SolarAmber
+                            )
+                            Text(
+                                text = if (proofBmp != null) "Attached ✓" else "Required",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (proofBmp != null) EmeraldWin else CrimsonFire,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        proofBmp?.let { bmp ->
+                            ZoomableProofThumbnail(
+                                bitmap = bmp,
+                                label = "Proof Preview",
+                                contentDescription = "Selected deposit payment proof screenshot",
+                                onClick = {
+                                    proofPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                proofPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !isEncodingProof && !isBusy,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("upload_deposit_proof_button")
+                        ) {
+                            if (isEncodingProof) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = SolarAmber,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Processing screenshot...")
+                            } else {
+                                Icon(Icons.Default.CloudUpload, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (proofBmp != null) "Change Payment Proof" else "Upload Payment Screenshot *")
+                            }
+                        }
+                    }
+                }
                 validationError?.let { msg ->
                     Surface(
                         color = CrimsonFire.copy(alpha = 0.14f),
@@ -513,15 +650,17 @@ private fun DepositEsewaDialog(
                             "Minimum deposit is ₹${appConfig.minDeposit}."
                         txnRefText.trim().length < 4 ->
                             "Enter a valid eSewa Transaction Ref / Code (min 4 characters)."
+                        proofBase64.isBlank() ->
+                            "Please upload your eSewa payment proof screenshot before submitting."
                         else -> null
                     }
                     if (err != null) {
                         validationError = err
                     } else {
-                        onSubmit(amount, txnRefText, senderEsewaId, senderName)
+                        onSubmit(amount, txnRefText, senderEsewaId, senderName, proofBase64)
                     }
                 },
-                enabled = !isBusy,
+                enabled = !isBusy && !isEncodingProof,
                 colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = ObsidianBg),
                 modifier = Modifier.testTag("submit_deposit_button")
             ) {

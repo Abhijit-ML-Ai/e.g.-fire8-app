@@ -1,6 +1,11 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -513,6 +518,8 @@ class ArenaCrashRegressionTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mymatch_full_map_manual_fm_1").assertDoesNotExist()
+        composeRule.onNode(androidx.compose.ui.test.hasScrollAction())
+            .performScrollToNode(hasTestTag("mymatch_host_badge_cs_host_1"))
         composeRule.onNodeWithTag("mymatch_host_badge_cs_host_1").assertExists()
         composeRule.onNodeWithTag("mymatch_share_creds_cs_host_1").assertExists()
     }
@@ -655,4 +662,364 @@ class ArenaCrashRegressionTest {
         composeRule.onNodeWithText("Other Players Match").assertDoesNotExist()
         composeRule.onNodeWithText("STRANGER_WINNER", substring = true).assertDoesNotExist()
     }
+
+    @Test
+    fun `FullMap card displays right-side Per Kill and detail dialog shows 48-slot custom sheet`() {
+        ensureTestFirebaseInitialized()
+        val fmTourWithKill = Tournament(
+            id = "fm_slot_test",
+            title = "Bermuda 48 Slot Custom",
+            mode = TournamentMode.FULL_MAP.key,
+            mapName = "Bermuda",
+            teamType = "SOLO",
+            entryFee = 30L,
+            perKillReward = 25L,
+            winningPrize = 500L,
+            maxSlots = 48L,
+            joinedCount = 2L,
+            status = TournamentStatus.UPCOMING.key,
+            scheduledTimeText = "Tonight 9 PM",
+            slotSheet = mapOf("17" to "MY_FF_NAME", "42" to "PRO_SNIPER")
+        )
+        val myReg = Registration(
+            tournamentId = "fm_slot_test",
+            tournamentTitle = "Bermuda 48 Slot Custom",
+            mode = TournamentMode.FULL_MAP.key,
+            userId = "user_1",
+            inGameName = "MY_FF_NAME",
+            ffUid = "1234567890",
+            slotNumber = 17L,
+            entryPaid = 30L
+        )
+        val fmNoKill = fmTourWithKill.copy(
+            id = "fm_no_kill",
+            title = "Survival Only Room",
+            perKillReward = 0L
+        )
+        composeRule.setContent {
+            LigaArenaTheme {
+                ArenaHomeScreen(
+                    profile = sampleProfile(),
+                    appConfig = AppConfig(),
+                    tournamentsState = UiState.Success(listOf(fmTourWithKill, fmNoKill)),
+                    myRegistrationsState = UiState.Success(listOf(myReg)),
+                    selectedRegistrations = emptyList(),
+                    selectedRoomCredentials = null,
+                    isBusy = false,
+                    onSelectTournament = {},
+                    onJoinTournament = { _, _ -> },
+                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onPublishRoomCredentials = { _, _, _, _, _ -> },
+                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onCancelUserClashSquadMistake = {},
+                    onSubmitWinningScreenshot = { _, _, _, _ -> },
+                    onSubmitMatchLoss = {},
+                    onSaveIdentity = { _, _, _ -> },
+                    onNavigateToWallet = {},
+                    onShowMessage = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("arena_home_list")
+            .performScrollToNode(hasTestTag("tournament_card_fm_slot_test"))
+        composeRule.onNodeWithTag("per_kill_badge_fm_slot_test", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("per_kill_badge_fm_no_kill", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Details & Slot Sheet"), useUnmergedTree = true)[0].assertExists()
+
+        // Open Full Map detail dialog and verify numbered 48-slot sheet + right-side Per Kill
+        composeRule.onNodeWithTag("details_button_fm_slot_test", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("detail_per_kill_badge_fm_slot_test", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("full_map_slot_sheet", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("my_booked_slot_banner", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("slot_cell_1", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("slot_cell_17", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("slot_cell_48", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("PRO_SNIPER", useUnmergedTree = true).assertExists()
+        org.junit.Assert.assertTrue(
+            composeRule.onAllNodes(androidx.compose.ui.test.hasText("____________"), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+    }
+
+    @Test
+    fun `autoOpenTournamentId automatically opens Full Map slot sheet after joining`() {
+        ensureTestFirebaseInitialized()
+        val fmTour = Tournament(
+            id = "fm_auto_1",
+            title = "Auto Open Custom 48",
+            mode = TournamentMode.FULL_MAP.key,
+            mapName = "Bermuda",
+            teamType = "SOLO",
+            entryFee = 20L,
+            perKillReward = 15L,
+            winningPrize = 300L,
+            maxSlots = 48L,
+            joinedCount = 1L,
+            status = TournamentStatus.UPCOMING.key,
+            scheduledTimeText = "Now",
+            slotSheet = mapOf("23" to "AUTO_PLAYER")
+        )
+        val myReg = Registration(
+            tournamentId = "fm_auto_1",
+            tournamentTitle = "Auto Open Custom 48",
+            mode = TournamentMode.FULL_MAP.key,
+            userId = "user_1",
+            inGameName = "AUTO_PLAYER",
+            ffUid = "1234567890",
+            slotNumber = 23L,
+            entryPaid = 20L
+        )
+        var consumed = false
+        composeRule.setContent {
+            LigaArenaTheme {
+                ArenaHomeScreen(
+                    profile = sampleProfile(),
+                    appConfig = AppConfig(),
+                    tournamentsState = UiState.Success(listOf(fmTour)),
+                    myRegistrationsState = UiState.Success(listOf(myReg)),
+                    selectedRegistrations = emptyList(),
+                    selectedRoomCredentials = null,
+                    isBusy = false,
+                    onSelectTournament = {},
+                    onJoinTournament = { _, _ -> },
+                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onPublishRoomCredentials = { _, _, _, _, _ -> },
+                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onCancelUserClashSquadMistake = {},
+                    onSubmitWinningScreenshot = { _, _, _, _ -> },
+                    onSubmitMatchLoss = {},
+                    onSaveIdentity = { _, _, _ -> },
+                    onNavigateToWallet = {},
+                    onShowMessage = {},
+                    autoOpenTournamentId = "fm_auto_1",
+                    onAutoOpenConsumed = { consumed = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        org.junit.Assert.assertTrue(consumed)
+        composeRule.onNodeWithTag("full_map_slot_sheet", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("my_booked_slot_banner", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("YOU", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `FullMapStaffSlotSettlement shows green tick on settled slot and selects booked slot for reward`() {
+        ensureTestFirebaseInitialized()
+        val fmTour = Tournament(
+            id = "fm_staff_1",
+            title = "Bermuda Staff Custom 48",
+            mode = TournamentMode.FULL_MAP.key,
+            perKillReward = 25L,
+            winningPrize = 500L,
+            maxSlots = 48L,
+            joinedCount = 2L,
+            status = TournamentStatus.LIVE.key,
+            slotSheet = mapOf("17" to "PENDING_HERO", "42" to "PAID_WINNER")
+        )
+        val reg17 = Registration(
+            tournamentId = "fm_staff_1",
+            userId = "u_17",
+            inGameName = "PENDING_HERO",
+            ffUid = "1111222233",
+            slotNumber = 17L,
+            settled = false,
+            totalPayout = 0L
+        )
+        val reg42 = Registration(
+            tournamentId = "fm_staff_1",
+            userId = "u_42",
+            inGameName = "PAID_WINNER",
+            ffUid = "4444555566",
+            slotNumber = 42L,
+            kills = 1L,
+            killReward = 25L,
+            placementBonus = 500L,
+            totalPayout = 525L,
+            settled = true
+        )
+        composeRule.setContent {
+            LigaArenaTheme {
+                androidx.compose.foundation.layout.Column(
+                    modifier = androidx.compose.ui.Modifier.verticalScroll(
+                        androidx.compose.foundation.rememberScrollState()
+                    )
+                ) {
+                    com.example.ui.components.FullMapStaffSlotSettlement(
+                        tournament = fmTour,
+                        registrations = listOf(reg17, reg42),
+                        playerEmailsById = mapOf("u_17" to "hero@gmail.com", "u_42" to "win@gmail.com"),
+                        isBusy = false,
+                        onSettle = { _, _, _ -> }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("slot_settled_tick_42", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("✅ ₹525", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("selected_slot_reward_editor", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("quick_winner_bonus_17", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `NepalTimeHelper formats UTC instant strictly in Asia Kathmandu UTC+545`() {
+        // 2026-01-01T00:00:00Z -> 5:45 AM NPT
+        val midnightUtc = 1767225600000L
+        val clock = com.example.util.NepalTimeHelper.currentNepalClock(midnightUtc)
+        val formatted = com.example.util.NepalTimeHelper.currentNepalTimeFormatted(midnightUtc)
+        org.junit.Assert.assertEquals("5:45 AM NPT", clock)
+        org.junit.Assert.assertEquals("Today, 5:45 AM NPT", formatted)
+    }
+
+    @Test
+    fun `CreateUserClashSquadDialog hides notice box, removes slot counts, and locks CS to 2 players`() {
+        ensureTestFirebaseInitialized()
+        var capturedMaxSlots = -1L
+        var capturedSchedule = ""
+        composeRule.setContent {
+            LigaArenaTheme {
+                com.example.ui.components.CreateUserClashSquadDialog(
+                    availableCoins = 500L,
+                    onDismiss = {},
+                    onCreate = { _, _, _, _, _, maxSlots, schedule, _, _, _, _, _, _, _, _, _, _ ->
+                        capturedMaxSlots = maxSlots
+                        capturedSchedule = schedule
+                    }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("create_cs_rules_locked", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("4V4 (8)", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("2V2 (4)", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("cs_format_4V4", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("submit_user_cs_room_button", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        org.junit.Assert.assertEquals(2L, capturedMaxSlots)
+        org.junit.Assert.assertTrue(capturedSchedule.endsWith("NPT"))
+    }
+
+    @Test
+    fun `Staff Clash Squad room shows I Won and I Lost buttons once room credentials are revealed`() {
+        ensureTestFirebaseInitialized()
+        val staffCs = Tournament(
+            id = "cs_staff_1",
+            title = "Staff CS 1v1",
+            mode = TournamentMode.CLASH_SQUAD.key,
+            creatorRole = "staff",
+            createdBy = "staff_uid",
+            maxSlots = 2L,
+            joinedCount = 2L,
+            roomRevealed = true,
+            status = TournamentStatus.LIVE.key,
+            winningPrize = 90L
+        )
+        val myReg = Registration(
+            tournamentId = "cs_staff_1",
+            tournamentTitle = "Staff CS 1v1",
+            mode = TournamentMode.CLASH_SQUAD.key,
+            userId = "user_1",
+            inGameName = "PRO_GAMER",
+            ffUid = "1234567890",
+            slotNumber = 2L,
+            entryPaid = 50L
+        )
+        composeRule.setContent {
+            LigaArenaTheme {
+                ArenaHomeScreen(
+                    profile = sampleProfile(),
+                    appConfig = AppConfig(),
+                    tournamentsState = UiState.Success(listOf(staffCs)),
+                    myRegistrationsState = UiState.Success(listOf(myReg)),
+                    selectedRegistrations = emptyList(),
+                    selectedRoomCredentials = null,
+                    isBusy = false,
+                    onSelectTournament = {},
+                    onJoinTournament = { _, _ -> },
+                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onPublishRoomCredentials = { _, _, _, _, _ -> },
+                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onCancelUserClashSquadMistake = {},
+                    onSubmitWinningScreenshot = { _, _, _, _ -> },
+                    onSubmitMatchLoss = {},
+                    onSaveIdentity = { _, _, _ -> },
+                    onNavigateToWallet = {},
+                    onShowMessage = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("arena_home_list").performScrollToNode(hasTestTag("won_card_cs_staff_1"))
+        composeRule.onNodeWithTag("won_card_cs_staff_1", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("lost_card_cs_staff_1", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `ManualPenaltyDialog captures type, duration, deduction, and reason`() {
+        var appliedType = ""
+        var appliedHours = 0L
+        var appliedAmount = -1L
+        var appliedReason = ""
+        composeRule.setContent {
+            LigaArenaTheme {
+                com.example.ui.components.ManualPenaltyDialog(
+                    targetUser = sampleProfile(),
+                    onDismiss = {},
+                    onApply = { type, hours, amount, reason ->
+                        appliedType = type
+                        appliedHours = hours
+                        appliedAmount = amount
+                        appliedReason = reason
+                    }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("penalty_duration_72h", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("manual_penalty_amount_input", useUnmergedTree = true).performTextReplacement("100")
+        composeRule.onNodeWithTag("manual_penalty_reason_input", useUnmergedTree = true).performTextReplacement("Teaming in room")
+        composeRule.onNodeWithTag("confirm_manual_penalty_button", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        org.junit.Assert.assertEquals("TEMPORARY", appliedType)
+        org.junit.Assert.assertEquals(72L, appliedHours)
+        org.junit.Assert.assertEquals(100L, appliedAmount)
+        org.junit.Assert.assertEquals("Teaming in room", appliedReason)
+    }
+
+    @Test
+    fun `AppUpdateDialog blocks dismiss for regular user on force update and lets admin bypass`() {
+        val cfg = AppConfig(
+            updateEnabled = true,
+            latestVersionCode = 5L,
+            latestVersionName = "2.0",
+            updateForceRequired = true,
+            updateDownloadUrl = "https://example.com/fire8-v2.apk",
+            updateMessage = "Critical bug fixes"
+        )
+        var isAdmin by mutableStateOf(false)
+        composeRule.setContent {
+            LigaArenaTheme {
+                com.example.ui.components.AppUpdateDialog(
+                    appConfig = cfg,
+                    currentVersionName = "1.0",
+                    currentVersionCode = 1L,
+                    isAdmin = isAdmin,
+                    onUpdateNow = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("app_update_now_button", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("app_update_later_button", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.runOnIdle { isAdmin = true }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("app_update_later_button", useUnmergedTree = true).assertExists()
+    }
 }
+
+
+

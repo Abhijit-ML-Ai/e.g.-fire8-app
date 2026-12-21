@@ -1,25 +1,43 @@
 package com.example
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ManageAccounts
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -31,7 +49,9 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +62,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -52,10 +75,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.model.Registration
+import com.example.data.model.Tournament
 import com.example.data.model.TournamentMode
+import com.example.data.model.TournamentStatus
 import com.example.data.model.UiState
 import com.example.data.model.UserRole
+import com.example.data.repository.ArenaExtraRepository
 import com.example.data.repository.ArenaRepository
+import com.example.util.LoginAgreementStore
+import com.example.ui.components.AppUpdateDialog
+import com.example.ui.components.CopyableCredentialRow
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.ArenaHomeScreen
 import com.example.ui.screens.AuthScreen
@@ -65,12 +95,16 @@ import com.example.ui.screens.StaffPanelScreen
 import com.example.ui.screens.WalletScreen
 import com.example.ui.theme.CarbonSurface
 import com.example.ui.theme.CrimsonFire
+import com.example.ui.theme.EmeraldWin
 import com.example.ui.theme.LigaArenaTheme
 import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.SolarAmber
+import com.example.ui.theme.TacticalCyan
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import com.example.ui.viewmodel.ArenaViewModel
+import com.example.util.RoomNotificationHelper
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -90,19 +124,37 @@ private enum class ArenaTab(
 }
 
 class MainActivity : ComponentActivity() {
+    private val pendingOpenTournamentId = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        pendingOpenTournamentId.value = intent?.getStringExtra("open_tournament_id")
         setContent {
             LigaArenaTheme {
-                AppNavigation()
+                AppNavigation(
+                    pendingOpenTournamentId = pendingOpenTournamentId.value,
+                    onPendingTournamentConsumed = { pendingOpenTournamentId.value = null }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra("open_tournament_id")?.let { id ->
+            pendingOpenTournamentId.value = id
         }
     }
 }
 
 @Composable
-fun AppNavigation(auth: FirebaseAuth = Firebase.auth) {
+fun AppNavigation(
+    auth: FirebaseAuth = Firebase.auth,
+    pendingOpenTournamentId: String? = null,
+    onPendingTournamentConsumed: () -> Unit = {}
+) {
     var currentUser by remember { mutableStateOf(auth.currentUser) }
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -122,7 +174,12 @@ fun AppNavigation(auth: FirebaseAuth = Firebase.auth) {
                 .firstNotNullOfOrNull { it.email?.trim()?.takeIf { e -> e.isNotBlank() } }
                 .orEmpty()
         key(uid) {
-            ArenaShell(currentUserId = uid, currentUserEmail = email)
+            ArenaShell(
+                currentUserId = uid,
+                currentUserEmail = email,
+                pendingOpenTournamentId = pendingOpenTournamentId,
+                onPendingTournamentConsumed = onPendingTournamentConsumed
+            )
         }
     }
 }
@@ -130,7 +187,9 @@ fun AppNavigation(auth: FirebaseAuth = Firebase.auth) {
 @Composable
 private fun ArenaShell(
     currentUserId: String,
-    currentUserEmail: String
+    currentUserEmail: String,
+    pendingOpenTournamentId: String? = null,
+    onPendingTournamentConsumed: () -> Unit = {}
 ) {
     val vm: ArenaViewModel = viewModel(
         key = currentUserId,
@@ -141,7 +200,7 @@ private fun ArenaShell(
                 }
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
-                ArenaViewModel(ArenaRepository(db), currentUserId, currentUserEmail)
+                ArenaViewModel(ArenaRepository(db), currentUserId, currentUserEmail, ArenaExtraRepository(db))
             }
         }
     )
@@ -156,18 +215,103 @@ private fun ArenaShell(
     val allUsers by vm.allUsers.collectAsStateWithLifecycle()
     val staffEmails by vm.staffEmails.collectAsStateWithLifecycle()
     val allTransactions by vm.allTransactions.collectAsStateWithLifecycle()
+    val myReferrals by vm.myReferrals.collectAsStateWithLifecycle()
+    val myDisputes by vm.myDisputes.collectAsStateWithLifecycle()
+    val allDisputes by vm.allDisputes.collectAsStateWithLifecycle()
     val selectedRegistrations by vm.selectedRegistrations.collectAsStateWithLifecycle()
     val selectedRoomCredentials by vm.selectedRoomCredentials.collectAsStateWithLifecycle()
     val isBusy by vm.isBusy.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val showToast: (String) -> Unit = { msg ->
         scope.launch { snackbarHostState.showSnackbar(msg) }
     }
+    var currentTabName by rememberSaveable { mutableStateOf(ArenaTab.ARENA.name) }
+    var autoOpenTournamentId by rememberSaveable { mutableStateOf<String?>(null) }
+    var roomReadyAlert by remember { mutableStateOf<Pair<Tournament, Registration>?>(null) }
+    var dismissedUpdateVersionCode by remember { mutableStateOf<Long?>(null) }
+    val alertedRoomIds = remember(currentUserId) {
+        RoomNotificationHelper.getAlertedTournamentIds(context).toMutableSet()
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* handled gracefully; in-app alert dialog always works regardless */ }
+
+    LaunchedEffect(Unit) {
+        RoomNotificationHelper.ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !RoomNotificationHelper.hasNotificationPermission(context)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(profile?.userId) {
+        val loadedProfile = profile ?: return@LaunchedEffect
+        val pending = LoginAgreementStore.getPendingSync(context)
+        if (pending != null) {
+            vm.syncAgreementAcceptance(
+                version = pending.version,
+                signatureType = pending.signatureType,
+                signatureName = pending.signatureName,
+                signatureData = pending.signatureData,
+                onSynced = { LoginAgreementStore.markSynced(context) }
+            )
+        }
+        if (loadedProfile.referralCode.isBlank()) {
+            vm.ensureMyReferralCode(loadedProfile)
+        }
+    }
+
     LaunchedEffect(Unit) {
         vm.events.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        vm.joinedSlotEvents.collect { event ->
+            if (event.isFullMap) {
+                currentTabName = ArenaTab.ARENA.name
+                autoOpenTournamentId = event.tournamentId
+            }
+        }
+    }
+
+    LaunchedEffect(pendingOpenTournamentId) {
+        val targetId = pendingOpenTournamentId ?: return@LaunchedEffect
+        currentTabName = ArenaTab.ARENA.name
+        autoOpenTournamentId = targetId
+        onPendingTournamentConsumed()
+    }
+
+    LaunchedEffect(myRegistrationsState, tournamentsState) {
+        val regs = (myRegistrationsState as? UiState.Success)?.data ?: return@LaunchedEffect
+        val tours = (tournamentsState as? UiState.Success)?.data ?: return@LaunchedEffect
+        val toursById = tours.associateBy { it.id }
+        val newlyRevealed = regs.firstOrNull { reg ->
+            val tour = toursById[reg.tournamentId]
+            tour != null &&
+                tour.roomRevealed &&
+                !reg.settled &&
+                tour.parsedStatus != TournamentStatus.CANCELLED &&
+                !alertedRoomIds.contains(tour.id)
+        }
+        if (newlyRevealed != null) {
+            val tour = toursById[newlyRevealed.tournamentId] ?: return@LaunchedEffect
+            alertedRoomIds.add(tour.id)
+            RoomNotificationHelper.markTournamentAlerted(context, tour.id)
+            vm.selectTournament(tour.id)
+            roomReadyAlert = tour to newlyRevealed
+            RoomNotificationHelper.showRoomReadyNotification(
+                context = context,
+                tournamentId = tour.id,
+                tournamentTitle = tour.title,
+                slotNumber = newlyRevealed.slotNumber,
+                isFullMap = tour.parsedMode == TournamentMode.FULL_MAP
+            )
         }
     }
 
@@ -193,7 +337,6 @@ private fun ArenaShell(
         }
     }
 
-    var currentTabName by rememberSaveable { mutableStateOf(ArenaTab.ARENA.name) }
     val currentTab = remember(currentTabName, visibleTabs) {
         visibleTabs.firstOrNull { it.name == currentTabName } ?: ArenaTab.ARENA
     }
@@ -312,7 +455,9 @@ private fun ArenaShell(
                             onSubmitMatchLoss = { tourId -> vm.submitMatchLoss(tourId) },
                             onSaveIdentity = vm::updateIdentity,
                             onNavigateToWallet = { currentTabName = ArenaTab.WALLET.name },
-                            onShowMessage = showToast
+                            onShowMessage = showToast,
+                            autoOpenTournamentId = autoOpenTournamentId,
+                            onAutoOpenConsumed = { autoOpenTournamentId = null }
                         )
                         ArenaTab.MATCHES -> MyMatchesScreen(
                             profile = profile,
@@ -332,7 +477,7 @@ private fun ArenaShell(
                             appConfig = appConfig,
                             transactionsState = userTransactionsState,
                             isBusy = isBusy,
-                            onDeposit = { amount, txnRef, senderEsewaId, senderName ->
+                            onDeposit = { amount, txnRef, senderEsewaId, senderName, proofBase64 ->
                                 if (profile != null) {
                                     vm.submitDeposit(
                                         profile = profile,
@@ -340,7 +485,8 @@ private fun ArenaShell(
                                         txnRef = txnRef,
                                         senderEsewaId = senderEsewaId,
                                         senderName = senderName,
-                                        minDeposit = appConfig.minDeposit
+                                        minDeposit = appConfig.minDeposit,
+                                        proofScreenshotBase64 = proofBase64
                                     )
                                 } else {
                                     vm.retryEnsureProfile()
@@ -416,8 +562,11 @@ private fun ArenaShell(
                             onApproveWithdrawal = vm::approveWithdrawal,
                             onRejectWithdrawal = vm::rejectWithdrawal,
                             onToggleBan = vm::toggleUserBan,
+                            onApplyManualPenalty = vm::applyManualPenalty,
                             completedMatchesState = completedMatchesState,
-                            onCompleteAndArchiveMatch = vm::completeAndArchiveMatch
+                            onCompleteAndArchiveMatch = vm::completeAndArchiveMatch,
+                            allDisputes = allDisputes,
+                            onUpdateDispute = vm::updateDisputeStatus
                         )
                         ArenaTab.ADMIN -> AdminPanelScreen(
                             appConfig = appConfig,
@@ -439,16 +588,159 @@ private fun ArenaShell(
                             onApproveDeposit = vm::approveDeposit,
                             onRejectDeposit = vm::rejectDeposit,
                             onApproveWithdrawal = vm::approveWithdrawal,
-                            onRejectWithdrawal = vm::rejectWithdrawal
+                            onRejectWithdrawal = vm::rejectWithdrawal,
+                            onSettleManualKills = vm::settleManualKills,
+                            onCompleteAndArchiveMatch = vm::completeAndArchiveMatch,
+                            onApplyManualPenalty = vm::applyManualPenalty,
+                            allDisputes = allDisputes,
+                            onUpdateDispute = vm::updateDisputeStatus,
+                            onDeleteDispute = vm::deleteDispute
                         )
                         ArenaTab.PROFILE -> ProfileAndPoliciesScreen(
                             profile = profile,
                             appConfig = appConfig,
-                            onSaveIdentity = vm::updateIdentity
+                            myReferrals = myReferrals,
+                            myDisputes = myDisputes,
+                            myRegistrations = (myRegistrationsState as? UiState.Success)?.data ?: emptyList(),
+                            isBusy = isBusy,
+                            onSaveIdentity = vm::updateIdentity,
+                            onRedeemReferralCode = vm::redeemReferralCode,
+                            onSubmitDispute = { category, subject, description, tourId, tourTitle, proof ->
+                                val p = profile
+                                if (p != null) {
+                                    vm.submitDispute(p, category, subject, description, tourId, tourTitle, proof)
+                                } else {
+                                    vm.retryEnsureProfile()
+                                    showToast("Syncing your profile, please try again.")
+                                }
+                            },
+                            onShowMessage = showToast
                         )
                     }
                 }
             }
         }
+    }
+
+    roomReadyAlert?.let { (tour, reg) ->
+        AlertDialog(
+            onDismissRequest = { roomReadyAlert = null },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.NotificationsActive,
+                        contentDescription = null,
+                        tint = SolarAmber,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text("Room ID & Password Ready!", style = MaterialTheme.typography.titleLarge)
+                }
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.testTag("room_ready_alert_dialog")
+                ) {
+                    Text(
+                        text = tour.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = SolarAmber
+                    )
+                    Surface(
+                        color = EmeraldWin.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "YOUR SLOT #${reg.slotNumber}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = EmeraldWin,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (tour.parsedMode == TournamentMode.FULL_MAP) {
+                                    "Sit in Slot #${reg.slotNumber} inside the Free Fire custom room for smooth winner & kill rewards."
+                                } else {
+                                    "Enter the Free Fire custom room now!"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimary
+                            )
+                        }
+                    }
+                    val creds = selectedRoomCredentials
+                    if (creds != null) {
+                        CopyableCredentialRow("Room ID", creds.roomId, showToast)
+                        CopyableCredentialRow("Room Password", creds.roomPassword, showToast)
+                        if (creds.note.isNotBlank()) {
+                            Text(
+                                text = creds.note,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Loading Room ID & Password...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TacticalCyan
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        roomReadyAlert = null
+                        currentTabName = ArenaTab.ARENA.name
+                        autoOpenTournamentId = tour.id
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SolarAmber,
+                        contentColor = ObsidianBg
+                    )
+                ) {
+                    Text(
+                        if (tour.parsedMode == TournamentMode.FULL_MAP) "Open Slot Sheet" else "Open Match",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { roomReadyAlert = null }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    val needsUpdate = appConfig.updateEnabled &&
+        appConfig.hasValidUpdateUrl &&
+        appConfig.latestVersionCode > BuildConfig.VERSION_CODE.toLong() &&
+        dismissedUpdateVersionCode != appConfig.latestVersionCode
+
+    if (needsUpdate) {
+        AppUpdateDialog(
+            appConfig = appConfig,
+            currentVersionName = BuildConfig.VERSION_NAME,
+            currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
+            isAdmin = role == UserRole.ADMIN,
+            onUpdateNow = { url ->
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    context.startActivity(intent)
+                } catch (_: Exception) {
+                    showToast("Unable to open update link. Please check the URL.")
+                }
+            },
+            onDismiss = {
+                dismissedUpdateVersionCode = appConfig.latestVersionCode
+            }
+        )
     }
 }

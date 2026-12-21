@@ -17,11 +17,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
@@ -62,6 +65,7 @@ import com.example.ui.components.ConfirmMatchLossDialog
 import com.example.ui.components.CopyableCredentialRow
 import com.example.ui.components.CreatorRoomCredentialsDialog
 import com.example.ui.components.EmptyArenaBox
+import com.example.ui.components.FullMapSlotSheet
 import com.example.ui.components.ModeBadge
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.TournamentStatusBadge
@@ -109,6 +113,7 @@ fun MyMatchesScreen(
         }
     }
     var roomDialogReg by remember { mutableStateOf<Registration?>(null) }
+    var slotSheetPair by remember { mutableStateOf<Pair<Tournament, Registration>?>(null) }
     var hostPublishTour by remember { mutableStateOf<Tournament?>(null) }
     var screenshotReg by remember { mutableStateOf<Registration?>(null) }
     var lossTargetPair by remember { mutableStateOf<Pair<Registration, Long>?>(null) }
@@ -205,6 +210,27 @@ fun MyMatchesScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = TacticalCyan
                                 )
+                                if (reg.parsedMode == TournamentMode.FULL_MAP) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Sit in Slot #${reg.slotNumber} in Free Fire custom",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EmeraldWin,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (tour != null && tour.perKillReward > 0L) {
+                                            StatusBadge(
+                                                text = "PER KILL ₹${tour.perKillReward}",
+                                                color = CrimsonFire
+                                            )
+                                        }
+                                    }
+                                }
 
                                 if (tour?.parsedStatus == TournamentStatus.CANCELLED) {
                                     Surface(
@@ -433,6 +459,23 @@ fun MyMatchesScreen(
                                         Spacer(Modifier.width(4.dp))
                                         Text("View Room ID & Password", style = MaterialTheme.typography.labelLarge)
                                     }
+                                    if (reg.parsedMode == TournamentMode.FULL_MAP && tour != null) {
+                                        Button(
+                                            onClick = { slotSheetPair = tour to reg },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = SolarAmber.copy(alpha = 0.16f),
+                                                contentColor = SolarAmber
+                                            ),
+                                            border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.55f)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("view_slot_sheet_${reg.tournamentId}")
+                                        ) {
+                                            Icon(Icons.Default.GridView, null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("View Slot Sheet (Your Slot #${reg.slotNumber})", style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    }
                                     val canSelfSubmit = tour != null && tour.supportsSelfResultSubmission
                                     if (canSelfSubmit && !tour.roomRevealed && !reg.hasSubmittedResult) {
                                         Surface(
@@ -611,6 +654,36 @@ fun MyMatchesScreen(
             onConfirmLoss = {
                 onSubmitMatchLoss(reg.tournamentId)
                 lossTargetPair = null
+            }
+        )
+    }
+
+    slotSheetPair?.let { (tour, reg) ->
+        AlertDialog(
+            onDismissRequest = { slotSheetPair = null },
+            title = {
+                Column {
+                    Text(tour.title, style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        "Your Booked Slot #${reg.slotNumber} • ${reg.inGameName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EmeraldWin
+                    )
+                }
+            },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    FullMapSlotSheet(
+                        tournament = tour,
+                        mySlotNumber = reg.slotNumber,
+                        myInGameName = reg.inGameName
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { slotSheetPair = null }) {
+                    Text("Close")
+                }
             }
         )
     }

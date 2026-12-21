@@ -337,6 +337,7 @@ test("Transactions enforce owner query scoping and staff approval terminal locki
       esewaId: "9800000001",
       esewaName: "Alice Gamer",
       utrNumber: "ESW412345678",
+      proofScreenshotBase64: "cGF5bWVudF9wcm9vZg==",
       note: "Deposit via eSewa Wallet",
       createdAt: now,
       updatedAt: now,
@@ -558,15 +559,27 @@ test("Users can create Clash Squad rooms with auto-deducted coins, edit settings
     })
   );
 
-  // Creator Alice can edit room settings (Manage Room Settings) on her UPCOMING CS room
+  // Creator Alice can edit room settings (Manage Room Settings) on her UPCOMING CS room,
+  // but CANNOT rename title or alter rulesSummary/notice (Admin/Staff only)
   await assertSucceeds(
     alice.collection("tournaments").doc("user_cs_1").update({
-      title: "Alice CS Fixed 4v4",
       csRounds: 15,
       csLimitedAmmo: true,
       csAllGuns: false,
       csAllowedGuns: ["M1887", "Desert Eagle"],
       updatedAt: pastDate(900),
+    })
+  );
+  await assertFails(
+    alice.collection("tournaments").doc("user_cs_1").update({
+      title: "Alice Renamed Room",
+      updatedAt: pastDate(850),
+    })
+  );
+  await assertFails(
+    alice.collection("tournaments").doc("user_cs_1").update({
+      rulesSummary: "Hacked notice by user",
+      updatedAt: pastDate(850),
     })
   );
 
@@ -599,7 +612,7 @@ test("Users can create Clash Squad rooms with auto-deducted coins, edit settings
     amount: 50,
     status: "COMPLETED",
     tournamentId: "user_cs_1",
-    note: "Cancelled CS Room Alice CS Fixed 4v4 (Refund)",
+    note: "Cancelled CS Room Alice CS 4v4 (Refund)",
     createdAt: refundTime,
     updatedAt: refundTime,
   });
@@ -783,8 +796,8 @@ test("Staff can delete CANCELLED tournaments and players can upload winning scre
     })
   );
 
-  // Staff CANNOT delete an UPCOMING tournament, CAN delete CANCELLED tournament & subcollections
-  await assertFails(staff.collection("tournaments").doc("tour_upcoming").delete());
+  // Staff CAN delete an UPCOMING tournament as well as CANCELLED tournament & subcollections
+  await assertSucceeds(staff.collection("tournaments").doc("tour_upcoming").delete());
   await assertSucceeds(staff.collection("tournaments").doc("tour_cancelled").collection("registrations").doc(ALICE_UID).delete());
   await assertSucceeds(staff.collection("tournaments").doc("tour_cancelled").collection("room_credentials").doc("access").delete());
   await assertSucceeds(staff.collection("tournaments").doc("tour_cancelled").delete());
@@ -1951,7 +1964,24 @@ test("Full eSewa Deposit & Withdrawal lifecycle (submit, approve, reject & refun
   const staff = testEnv.authenticatedContext(STAFF_UID, { email: "staff@gmail.com", email_verified: true }).firestore();
   const admin = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
 
-  // 1. Alice submits deposit without optional sender fields (mirrors ArenaRepository.submitDepositRequest)
+  // 0. Deposit WITHOUT compulsory payment proof screenshot MUST fail
+  await assertFails(
+    alice.collection("transactions").doc("dep_no_proof").set({
+      userId: ALICE_UID,
+      userEmail: "alice@gmail.com",
+      inGameName: "FF_KING",
+      ffUid: "1234567890",
+      type: "DEPOSIT",
+      amount: 100,
+      status: "PENDING",
+      utrNumber: "ESW998877",
+      note: "eSewa QR Deposit • Ref ESW998877",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 1. Alice submits deposit WITH compulsory payment proof screenshot
   await assertSucceeds(
     alice.collection("transactions").doc("dep_1").set({
       userId: ALICE_UID,
@@ -1962,6 +1992,7 @@ test("Full eSewa Deposit & Withdrawal lifecycle (submit, approve, reject & refun
       amount: 100,
       status: "PENDING",
       utrNumber: "ESW998877",
+      proofScreenshotBase64: "cGF5bWVudF9wcm9vZl8x",
       note: "eSewa QR Deposit • Ref ESW998877",
       createdAt: now,
       updatedAt: now,
@@ -1993,6 +2024,7 @@ test("Full eSewa Deposit & Withdrawal lifecycle (submit, approve, reject & refun
       amount: 50,
       status: "PENDING",
       utrNumber: "FAKE000",
+      proofScreenshotBase64: "cGF5bWVudF9wcm9vZl8y",
       note: "eSewa QR Deposit • Ref FAKE000",
       createdAt: pastDate(1800),
       updatedAt: pastDate(1800),
@@ -2096,4 +2128,292 @@ test("Full eSewa Deposit & Withdrawal lifecycle (submit, approve, reject & refun
     updatedAt: pastDate(400),
   });
   await assertSucceeds(rejectWithdrawBatch.commit());
+});
+
+test("Full Map join allows adding exactly 1 slotSheet entry (random slot -> IGN) without overwriting existing slots", async () => {
+  const admin = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const alice = testEnv.authenticatedContext(ALICE_UID, { email: "alice@gmail.com", email_verified: true }).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID, { email: "bob@gmail.com", email_verified: true }).firestore();
+  const createdAt = pastDate(5000);
+  await admin.collection("tournaments").doc("fm_sheet_1").set({
+    ...makeTournamentPayload(ADMIN_UID),
+    mode: "FULL_MAP",
+    maxSlots: 48,
+    joinedCount: 0,
+    perKillReward: 25,
+    slotSheet: {},
+    createdAt,
+    updatedAt: createdAt,
+  });
+
+  // Alice joins random slot #17
+  await assertSucceeds(
+    alice.collection("tournaments").doc("fm_sheet_1").update({
+      joinedCount: 1,
+      slotSheet: { "17": "ALICE_FF" },
+      updatedAt: pastDate(3000),
+    })
+  );
+
+  // Bob CANNOT overwrite Alice's slot #17
+  await assertFails(
+    bob.collection("tournaments").doc("fm_sheet_1").update({
+      joinedCount: 2,
+      slotSheet: { "17": "HIJACKED_IGN" },
+      updatedAt: pastDate(2000),
+    })
+  );
+
+  // Bob CANNOT delete Alice's slot #17 and add two others
+  await assertFails(
+    bob.collection("tournaments").doc("fm_sheet_1").update({
+      joinedCount: 2,
+      slotSheet: { "3": "BOB_FF", "48": "EXTRA_FF" },
+      updatedAt: pastDate(2000),
+    })
+  );
+
+  // Bob CAN add his own single random slot #48 while preserving #17
+  await assertSucceeds(
+    bob.collection("tournaments").doc("fm_sheet_1").update({
+      joinedCount: 2,
+      slotSheet: { "17": "ALICE_FF", "48": "BOB_FF" },
+      updatedAt: pastDate(1500),
+    })
+  );
+});
+
+test("Agreement signature update, Referral code creation & atomic bonus redemption, and User Disputes lifecycle", async () => {
+  const path = require("node:path");
+  const rutDir = path.dirname(path.dirname(require.resolve("@firebase/rules-unit-testing")));
+  const firebase = require(path.join(rutDir, "node_modules/firebase/compat/app")).default;
+  require(path.join(rutDir, "node_modules/firebase/compat/firestore"));
+  const { FieldValue } = firebase.firestore;
+
+  const t0 = pastDate(5000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("staff").doc(STAFF_UID).set({
+      userId: STAFF_UID,
+      email: "staff@gmail.com",
+      grantedBy: ADMIN_UID,
+      createdAt: t0,
+    });
+    await db.collection("users").doc(ALICE_UID).set({
+      ...makeUserPayload(ALICE_UID, "alice@gmail.com"),
+      walletBalance: 20,
+    });
+    await db.collection("users").doc(BOB_UID).set({
+      ...makeUserPayload(BOB_UID, "bob@gmail.com"),
+      walletBalance: 5,
+    });
+    await db.collection("app_config").doc("settings").set({
+      perKillReward: 25,
+      commissionPercent: 20,
+      minDeposit: 30,
+      minWithdrawal: 200,
+      referralBonus: 15,
+      upiId: "9812345678",
+      upiDisplayName: "Fire8",
+      supportEmail: "",
+      announcement: "Live",
+      fairPlayPolicy: "Fair",
+      roomRulesPolicy: "Rules",
+      commissionPolicy: "Comm",
+      walletPolicy: "Wallet",
+      refundPolicy: "Refund",
+      privacyPolicy: "Privacy",
+      updatedBy: ADMIN_UID,
+      updatedAt: t0,
+    });
+  });
+
+  const alice = testEnv.authenticatedContext(ALICE_UID, { email: "alice@gmail.com", email_verified: true }).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID, { email: "bob@gmail.com", email_verified: true }).firestore();
+  const staff = testEnv.authenticatedContext(STAFF_UID, { email: "staff@gmail.com", email_verified: true }).firestore();
+
+  // 1. Agreement signature: owner can save, cross-user denied
+  await assertSucceeds(
+    alice.collection("users").doc(ALICE_UID).update({
+      agreementAccepted: true,
+      agreementVersion: "1.1",
+      agreementSignatureType: "TYPED",
+      agreementSignatureName: "Alice Gamer",
+      agreementSignatureData: "Alice Gamer",
+      agreementAcceptedAt: pastDate(2000),
+      updatedAt: pastDate(2000),
+    })
+  );
+  await assertFails(
+    bob.collection("users").doc(ALICE_UID).update({
+      agreementAccepted: false,
+      agreementVersion: "1.1",
+      agreementSignatureType: "TYPED",
+      agreementSignatureName: "Evil Bob",
+      agreementSignatureData: "Evil Bob",
+      agreementAcceptedAt: pastDate(1500),
+      updatedAt: pastDate(1500),
+    })
+  );
+
+  // 2. Referral code lookup: owner registers code; non-staff cannot list all codes
+  const aliceCode = "F8-ALICE1";
+  const claimBatch = alice.batch();
+  claimBatch.set(alice.collection("referral_codes").doc(aliceCode), {
+    code: aliceCode,
+    ownerUid: ALICE_UID,
+    ownerName: "FF_KING",
+    createdAt: pastDate(1800),
+  });
+  claimBatch.update(alice.collection("users").doc(ALICE_UID), {
+    referralCode: aliceCode,
+    updatedAt: pastDate(1800),
+  });
+  await assertSucceeds(claimBatch.commit());
+  await assertSucceeds(bob.collection("referral_codes").doc(aliceCode).get());
+  await assertFails(bob.collection("referral_codes").get());
+
+  // Self-referral fails
+  const selfBatch = alice.batch();
+  selfBatch.set(alice.collection("referrals").doc(ALICE_UID), {
+    referrerUid: ALICE_UID,
+    referrerCode: aliceCode,
+    referredUid: ALICE_UID,
+    referredName: "FF_KING",
+    bonusAmount: 15,
+    status: "CREDITED",
+    createdAt: pastDate(1200),
+  });
+  await assertFails(selfBatch.commit());
+
+  // Wrong bonus amount fails (config referralBonus is 15)
+  const wrongBonusBatch = bob.batch();
+  wrongBonusBatch.set(bob.collection("referrals").doc(BOB_UID), {
+    referrerUid: ALICE_UID,
+    referrerCode: aliceCode,
+    referredUid: BOB_UID,
+    referredName: "BOB_PRO",
+    bonusAmount: 100,
+    status: "CREDITED",
+    createdAt: pastDate(1200),
+  });
+  await assertFails(wrongBonusBatch.commit());
+
+  // Valid atomic referral redemption credits both Bob (5 -> 20) and Alice (20 -> 35)
+  const now = pastDate(1000);
+  const refBatch = bob.batch();
+  refBatch.set(bob.collection("referrals").doc(BOB_UID), {
+    referrerUid: ALICE_UID,
+    referrerCode: aliceCode,
+    referredUid: BOB_UID,
+    referredName: "BOB_PRO",
+    bonusAmount: 15,
+    status: "CREDITED",
+    createdAt: now,
+  });
+  refBatch.update(bob.collection("users").doc(BOB_UID), {
+    walletBalance: 20,
+    referredByUid: ALICE_UID,
+    referredByCode: aliceCode,
+    referralEarnings: 15,
+    updatedAt: now,
+  });
+  refBatch.update(bob.collection("users").doc(ALICE_UID), {
+    walletBalance: FieldValue.increment(15),
+    referralCount: FieldValue.increment(1),
+    referralEarnings: FieldValue.increment(15),
+    updatedAt: now,
+  });
+  refBatch.set(bob.collection("transactions").doc("tx_ref_bob"), {
+    userId: BOB_UID,
+    userEmail: "bob@gmail.com",
+    inGameName: "BOB_PRO",
+    ffUid: "1234567890",
+    type: "REFERRAL_BONUS",
+    amount: 15,
+    status: "COMPLETED",
+    note: "Referral Bonus from F8-ALICE1",
+    createdAt: now,
+    updatedAt: now,
+  });
+  refBatch.set(bob.collection("transactions").doc("tx_ref_alice"), {
+    userId: ALICE_UID,
+    userEmail: "",
+    inGameName: "FF_KING",
+    ffUid: "",
+    type: "REFERRAL_BONUS",
+    amount: 15,
+    status: "COMPLETED",
+    note: "Friend BOB_PRO joined using F8-ALICE1",
+    createdAt: now,
+    updatedAt: now,
+  });
+  await assertSucceeds(refBatch.commit());
+
+  // Referrer Alice can list her referrals; Bob cannot list all referrals without scoping
+  await assertSucceeds(alice.collection("referrals").where("referrerUid", "==", ALICE_UID).get());
+  await assertFails(bob.collection("referrals").get());
+
+  // Double redemption fails
+  await assertFails(
+    bob.collection("referrals").doc(BOB_UID).set({
+      referrerUid: ALICE_UID,
+      referrerCode: aliceCode,
+      referredUid: BOB_UID,
+      referredName: "BOB_PRO",
+      bonusAmount: 15,
+      status: "CREDITED",
+      createdAt: pastDate(500),
+    })
+  );
+
+  // 3. User Disputes & Support Tickets
+  const disputePayload = {
+    userId: BOB_UID,
+    userEmail: "bob@gmail.com",
+    inGameName: "BOB_PRO",
+    ffUid: "1234567890",
+    tournamentId: "",
+    tournamentTitle: "",
+    category: "WALLET_DEPOSIT",
+    subject: "Deposit missing",
+    description: "Paid Rs 100 via eSewa 2 hours ago.",
+    proofScreenshotBase64: "",
+    status: "OPEN",
+    adminResponse: "",
+    resolvedBy: "",
+    createdAt: pastDate(900),
+    updatedAt: pastDate(900),
+  };
+  await assertSucceeds(bob.collection("disputes").doc("disp_1").set(disputePayload));
+  // Non-owner Alice cannot read Bob's dispute or list all disputes
+  await assertFails(alice.collection("disputes").doc("disp_1").get());
+  await assertFails(alice.collection("disputes").get());
+  // Owner can query own disputes
+  await assertSucceeds(bob.collection("disputes").where("userId", "==", BOB_UID).get());
+  // Non-staff cannot update dispute status
+  await assertFails(
+    bob.collection("disputes").doc("disp_1").update({
+      status: "RESOLVED",
+      adminResponse: "Self resolved",
+      resolvedBy: BOB_UID,
+      updatedAt: pastDate(400),
+    })
+  );
+  // Staff CAN list and resolve dispute, CANNOT delete dispute (Admin-only)
+  await assertSucceeds(staff.collection("disputes").get());
+  await assertSucceeds(
+    staff.collection("disputes").doc("disp_1").update({
+      ...disputePayload,
+      status: "RESOLVED",
+      adminResponse: "Verified and credited.",
+      resolvedBy: STAFF_UID,
+      updatedAt: pastDate(400),
+    })
+  );
+  await assertFails(staff.collection("disputes").doc("disp_1").delete());
+
+  // Admin CAN delete dispute ticket
+  const admin = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  await assertSucceeds(admin.collection("disputes").doc("disp_1").delete());
 });

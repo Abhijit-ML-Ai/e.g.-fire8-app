@@ -5,7 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.AppConfig
 import com.example.data.model.CompletedMatch
+import com.example.data.model.DisputeCategory
+import com.example.data.model.DisputeStatus
+import com.example.data.model.DisputeTicket
 import com.example.data.model.FreeFireWeapons
+import com.example.data.model.ReferralRecord
 import com.example.data.model.Registration
 import com.example.data.model.RoomCredentials
 import com.example.data.model.StaffEmailGrant
@@ -16,6 +20,7 @@ import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
 import com.example.data.model.WalletTransaction
+import com.example.data.repository.ArenaExtraRepository
 import com.example.data.repository.ArenaRepository
 import com.example.data.repository.MatchOutcomeSubmission
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -44,7 +49,8 @@ import kotlinx.coroutines.launch
 class ArenaViewModel(
     private val repository: ArenaRepository,
     val currentUserId: String,
-    val currentUserEmail: String
+    val currentUserEmail: String,
+    private val extraRepository: ArenaExtraRepository? = null
 ) : ViewModel() {
 
     private val _selectedTournamentId = MutableStateFlow<String?>(null)
@@ -53,8 +59,17 @@ class ArenaViewModel(
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
+    data class JoinedSlotEvent(
+        val tournamentId: String,
+        val slotNumber: Long,
+        val isFullMap: Boolean
+    )
+
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val events: SharedFlow<String> = _events.asSharedFlow()
+
+    private val _joinedSlotEvents = MutableSharedFlow<JoinedSlotEvent>(extraBufferCapacity = 4)
+    val joinedSlotEvents: SharedFlow<JoinedSlotEvent> = _joinedSlotEvents.asSharedFlow()
 
     private fun <T> Flow<T>.toUiState(tag: String, fallbackError: String): Flow<UiState<T>> =
         this.map<T, UiState<T>> { UiState.Success(it) }
@@ -217,6 +232,43 @@ class ArenaViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val myReferrals: StateFlow<List<ReferralRecord>> =
+        (extraRepository?.observeMyReferrals(currentUserId) ?: flowOf(emptyList()))
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val myDisputes: StateFlow<List<DisputeTicket>> =
+        (extraRepository?.observeMyDisputes(currentUserId) ?: flowOf(emptyList()))
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val allDisputes: StateFlow<List<DisputeTicket>> =
+        isPrivilegedFlow
+            .flatMapLatest { privileged ->
+                if (privileged && extraRepository != null) extraRepository.observeAllDisputes()
+                else flowOf(emptyList())
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
     val selectedRegistrations: StateFlow<List<Registration>> =
         combine(_selectedTournamentId, isPrivilegedFlow) { id, privileged ->
             if (id.isNullOrBlank() || !privileged) null else id
@@ -320,8 +372,29 @@ class ArenaViewModel(
     }
 
     fun joinTournament(tournament: Tournament, profile: UserProfile) {
-        launchMutation("Joined ${tournament.title}!") {
-            repository.joinTournament(tournament, profile)
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.joinTournament(tournament, profile)
+            _isBusy.value = false
+            result
+                .onSuccess { slotNumber ->
+                    val isFullMap = tournament.parsedMode == TournamentMode.FULL_MAP
+                    if (isFullMap) {
+                        _events.tryEmit("Joined ${tournament.title}! You are in Slot #$slotNumber — Sit in Slot #$slotNumber in Free Fire custom.")
+                    } else {
+                        _events.tryEmit("Joined ${tournament.title}! (Slot #$slotNumber)")
+                    }
+                    _joinedSlotEvents.tryEmit(
+                        JoinedSlotEvent(
+                            tournamentId = tournament.id,
+                            slotNumber = slotNumber,
+                            isFullMap = isFullMap
+                        )
+                    )
+                }
+                .onFailure { err ->
+                    _events.tryEmit(err.localizedMessage ?: "Failed to join tournament")
+                }
         }
     }
 
@@ -331,10 +404,19 @@ class ArenaViewModel(
         txnRef: String,
         senderEsewaId: String,
         senderName: String,
-        minDeposit: Long
+        minDeposit: Long,
+        proofScreenshotBase64: String
     ) {
-        launchMutation("eSewa deposit request submitted for Staff verification") {
-            repository.submitDepositRequest(profile, amount, txnRef, senderEsewaId, senderName, minDeposit)
+        launchMutation("eSewa deposit request submitted with payment proof for verification") {
+            repository.submitDepositRequest(
+                profile,
+                amount,
+                txnRef,
+                senderEsewaId,
+                senderName,
+                minDeposit,
+                proofScreenshotBase64
+            )
         }
     }
 
@@ -716,6 +798,31 @@ class ArenaViewModel(
         }
     }
 
+    fun applyManualPenalty(
+        target: UserProfile,
+        penaltyType: String,
+        durationHours: Long,
+        penaltyAmount: Long,
+        reason: String
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                repository.applyManualPenalty(target, penaltyType, durationHours, penaltyAmount, reason)
+                    .onSuccess { (deducted, label) ->
+                        val name = target.inGameName.ifBlank { target.email }
+                        val dedMsg = if (deducted > 0L) " & ₹$deducted deducted" else ""
+                        _events.tryEmit("$name: $label$dedMsg applied.")
+                    }
+                    .onFailure { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Failed to apply penalty")
+                    }
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
     fun adjustUserWallet(target: UserProfile, playBalance: Long, winBalance: Long) {
         launchMutation("Wallet updated for ${target.inGameName.ifBlank { target.email }}") {
             repository.adjustUserWallet(target, playBalance, winBalance)
@@ -733,6 +840,74 @@ class ArenaViewModel(
     fun removeStaffEmail(email: String) {
         launchMutation("Removed Staff Gmail: ${email.trim().lowercase()}") {
             repository.removeStaffEmail(email, allUsers.value)
+        }
+    }
+
+    fun syncAgreementAcceptance(
+        version: String,
+        signatureType: String,
+        signatureName: String,
+        signatureData: String,
+        onSynced: () -> Unit = {}
+    ) {
+        val extra = extraRepository ?: return
+        viewModelScope.launch {
+            extra.saveAgreementAcceptance(version, signatureType, signatureName, signatureData)
+                .onSuccess { onSynced() }
+        }
+    }
+
+    fun ensureMyReferralCode(profile: UserProfile) {
+        val extra = extraRepository ?: return
+        viewModelScope.launch {
+            extra.ensureMyReferralCode(profile)
+        }
+    }
+
+    fun redeemReferralCode(rawCode: String) {
+        val extra = extraRepository ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                extra.redeemReferralCode(rawCode)
+                    .onSuccess { bonus ->
+                        _events.tryEmit("Referral applied! +₹$bonus Play Cash credited to both accounts.")
+                    }
+                    .onFailure { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Failed to redeem referral code")
+                    }
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun submitDispute(
+        profile: UserProfile,
+        category: DisputeCategory,
+        subject: String,
+        description: String,
+        tournamentId: String,
+        tournamentTitle: String,
+        proofBase64: String
+    ) {
+        val extra = extraRepository ?: return
+        launchMutation("Dispute submitted! Staff & Admin will review it shortly.") {
+            extra.submitDispute(profile, category, subject, description, tournamentId, tournamentTitle, proofBase64)
+        }
+    }
+
+    fun updateDisputeStatus(ticket: DisputeTicket, newStatus: DisputeStatus, responseNote: String) {
+        val extra = extraRepository ?: return
+        launchMutation("Dispute marked ${newStatus.label}") {
+            extra.updateDisputeStatus(ticket, newStatus, responseNote)
+        }
+    }
+
+    fun deleteDispute(ticket: DisputeTicket) {
+        val extra = extraRepository ?: return
+        launchMutation("Dispute deleted") {
+            extra.deleteDispute(ticket)
         }
     }
 }

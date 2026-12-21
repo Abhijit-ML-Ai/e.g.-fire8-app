@@ -45,6 +45,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.model.DisputeStatus
+import com.example.data.model.DisputeTicket
 import com.example.data.model.Registration
 import com.example.data.model.Tournament
 import com.example.data.model.TournamentMode
@@ -73,7 +75,11 @@ fun DisputesReviewContent(
     isBusy: Boolean,
     onSelectTournament: (String?) -> Unit,
     onCreditFullWinnerPrize: (Tournament, Registration) -> Unit,
-    onPenalizeFakeScreenshot: (Tournament, Registration, Long, String) -> Unit
+    onPenalizeFakeScreenshot: (Tournament, Registration, Long, String) -> Unit,
+    allDisputes: List<DisputeTicket> = emptyList(),
+    onUpdateDispute: (DisputeTicket, DisputeStatus, String) -> Unit = { _, _, _ -> },
+    canDeleteTickets: Boolean = false,
+    onDeleteDispute: (DisputeTicket) -> Unit = {}
 ) {
     val usersById = remember(allUsers) { allUsers.associateBy { it.userId } }
     val reviewQueue = remember(tournaments) {
@@ -81,14 +87,20 @@ fun DisputesReviewContent(
             .filter { it.resultDisputed || it.parsedStatus == TournamentStatus.LIVE }
             .sortedByDescending { it.resultDisputed }
     }
-    var selectedMatchId by remember(reviewQueue) {
-        mutableStateOf(reviewQueue.firstOrNull()?.id)
+    var subMode by remember { mutableStateOf(0) }
+    val openTicketCount = remember(allDisputes) {
+        allDisputes.count { it.parsedStatus == DisputeStatus.OPEN || it.parsedStatus == DisputeStatus.IN_REVIEW }
     }
+    val conflictCount = remember(reviewQueue) { reviewQueue.count { it.resultDisputed } }
+
+    var selectedMatchId by remember { mutableStateOf<String?>(null) }
     val activeMatch = reviewQueue.firstOrNull { it.id == selectedMatchId } ?: reviewQueue.firstOrNull()
 
     LaunchedEffect(activeMatch?.id) {
-        if (activeMatch != null) {
-            onSelectTournament(activeMatch.id)
+        val id = activeMatch?.id
+        if (id != null) {
+            selectedMatchId = id
+            onSelectTournament(id)
         }
     }
 
@@ -96,6 +108,38 @@ fun DisputesReviewContent(
     var penaltyTarget by remember { mutableStateOf<Pair<Tournament, Registration>?>(null) }
     var approveChoiceTarget by remember { mutableStateOf<Triple<Tournament, Registration, Registration>?>(null) }
     var zoomedProof by remember { mutableStateOf<Triple<String, Registration, ImageBitmap>?>(null) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = subMode == 0,
+                onClick = { subMode = 0 },
+                label = { Text(if (conflictCount > 0) "Match Conflicts ($conflictCount)" else "Match Conflicts (${reviewQueue.size})") },
+                modifier = Modifier.testTag("disputes_subtab_conflicts")
+            )
+            FilterChip(
+                selected = subMode == 1,
+                onClick = { subMode = 1 },
+                label = { Text(if (openTicketCount > 0) "User Disputes ($openTicketCount)" else "User Disputes (${allDisputes.size})") },
+                modifier = Modifier.testTag("disputes_subtab_tickets")
+            )
+        }
+
+        if (subMode == 1) {
+            AdminDisputeTicketsContent(
+                tickets = allDisputes,
+                isBusy = isBusy,
+                onUpdateTicket = onUpdateDispute,
+                canDelete = canDeleteTickets,
+                onDeleteTicket = onDeleteDispute
+            )
+            return@Column
+        }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -339,6 +383,7 @@ fun DisputesReviewContent(
                 }
             }
         }
+    }
     }
 
     zoomedProof?.let { (label, reg, bmp) ->

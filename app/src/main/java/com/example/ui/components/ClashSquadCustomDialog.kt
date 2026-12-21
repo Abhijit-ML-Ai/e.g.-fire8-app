@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.FreeFireWeapons
 import com.example.data.model.RoomCredentials
 import com.example.data.model.Tournament
+import com.example.util.NepalTimeHelper
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CarbonSurface
 import com.example.ui.theme.CrimsonFire
@@ -85,12 +86,12 @@ fun CreateUserClashSquadDialog(
     ) -> Unit
 ) {
     var teamType by remember { mutableStateOf("1V1") }
-    var maxSlots by remember { mutableLongStateOf(2L) }
+    val maxSlots = 2L
     var title by remember { mutableStateOf("Clash Squad 1v1") }
     var userEditedTitle by remember { mutableStateOf(false) }
     var mapName by remember { mutableStateOf("Bermuda") }
     var entryFeeText by remember { mutableStateOf("50") }
-    var scheduleText by remember { mutableStateOf("Today, 9:30 PM") }
+    var scheduleText by remember { mutableStateOf(NepalTimeHelper.currentNepalTimeFormatted()) }
     var rulesText by remember { mutableStateOf("Clash Squad custom room. Upload Booyah winning screenshot after match. No panel/hacks.") }
 
     var csRounds by remember { mutableLongStateOf(13L) }
@@ -165,14 +166,13 @@ fun CreateUserClashSquadDialog(
 
                 Text("Team Format", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("1V1" to 2L, "2V2" to 4L, "3V3" to 6L, "4V4" to 8L).forEach { (fmt, slots) ->
+                    listOf("1V1", "2V2", "3V3", "4V4").forEach { fmt ->
                         FilterChip(
                             selected = teamType == fmt,
                             onClick = {
                                 val oldFmtLower = teamType.lowercase()
                                 val newFmtLower = fmt.lowercase()
                                 teamType = fmt
-                                maxSlots = slots
                                 val defaultTitle = "Clash Squad $newFmtLower"
                                 if (!userEditedTitle || title.isBlank()) {
                                     title = defaultTitle
@@ -181,11 +181,16 @@ fun CreateUserClashSquadDialog(
                                     title = title.replace(oldFmtLower, newFmtLower, ignoreCase = true)
                                 }
                             },
-                            label = { Text("$fmt ($slots)") },
+                            label = { Text(fmt) },
                             modifier = Modifier.testTag("cs_format_$fmt")
                         )
                     }
                 }
+                Text(
+                    text = "2 Players only (1st Creator • 2nd Joiner) — Invite friends inside Free Fire.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TacticalCyan
+                )
 
                 OutlinedTextField(
                     value = title,
@@ -234,7 +239,7 @@ fun CreateUserClashSquadDialog(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "$teamType ($maxSlots Slots) • Entry Fee: ₹$entryFee",
+                            text = "$teamType • 2 Players (Creator + Joiner) • Entry Fee: ₹$entryFee",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -349,19 +354,27 @@ fun CreateUserClashSquadDialog(
                     }
                 }
 
-                OutlinedTextField(
-                    value = scheduleText,
-                    onValueChange = { if (it.length <= 80) scheduleText = it },
-                    label = { Text("Match Time") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = rulesText,
-                    onValueChange = { if (it.length <= 1500) rulesText = it },
-                    label = { Text("Custom Rules") },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = scheduleText,
+                        onValueChange = { if (it.length <= 80) scheduleText = it },
+                        label = { Text("Match Time (Nepal NPT)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("cs_match_time_input")
+                    )
+                    FilterChip(
+                        selected = false,
+                        onClick = { scheduleText = NepalTimeHelper.currentNepalTimeFormatted() },
+                        label = { Text("Now (NPT)") },
+                        modifier = Modifier.testTag("cs_match_time_now_chip")
+                    )
+                }
             }
         },
         confirmButton = {
