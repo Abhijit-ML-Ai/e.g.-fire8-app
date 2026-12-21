@@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.firebase.signOut
 import com.example.data.model.AppConfig
@@ -58,6 +59,7 @@ import com.example.ui.components.RaiseDisputeDialog
 import com.example.ui.components.ReferralProgramCard
 import com.example.ui.components.RoleBadge
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.UserAppUpdateCard
 import com.example.ui.components.UserDisputesCard
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CarbonSurface
@@ -82,9 +84,12 @@ fun ProfileAndPoliciesScreen(
     myDisputes: List<DisputeTicket> = emptyList(),
     myRegistrations: List<Registration> = emptyList(),
     isBusy: Boolean = false,
+    isCheckingUpdate: Boolean = false,
     onSaveIdentity: (String, String, String) -> Unit,
     onRedeemReferralCode: (String) -> Unit = {},
     onSubmitDispute: (DisputeCategory, String, String, String, String, String) -> Unit = { _, _, _, _, _, _ -> },
+    onUpdateNow: (String) -> Unit = {},
+    onCheckForUpdate: () -> Unit = {},
     onShowMessage: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -225,6 +230,18 @@ fun ProfileAndPoliciesScreen(
                     onOpenRaiseDispute = { showRaiseDispute = true }
                 )
             }
+        }
+
+        // App Update & Download Latest Version Card (always visible in User Panel)
+        item {
+            UserAppUpdateCard(
+                appConfig = appConfig,
+                currentVersionName = BuildConfig.VERSION_NAME,
+                currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
+                isChecking = isCheckingUpdate,
+                onUpdateNow = onUpdateNow,
+                onCheckForUpdate = onCheckForUpdate
+            )
         }
 
         // All Policies Header

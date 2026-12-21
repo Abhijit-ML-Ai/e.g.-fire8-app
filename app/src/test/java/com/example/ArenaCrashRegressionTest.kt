@@ -1071,6 +1071,48 @@ class ArenaCrashRegressionTest {
         org.junit.Assert.assertEquals(AppConfig.OFFICIAL_APK_URL, openedUrl)
         org.junit.Assert.assertTrue(rechecked)
     }
+
+    @Test
+    fun `UserAppUpdateCard and UpdateAlertBanner trigger update and check actions`() {
+        val cfg = AppConfig(
+            updateEnabled = true,
+            latestVersionCode = 5L,
+            latestVersionName = "1.4",
+            updateForceRequired = false,
+            updateDownloadUrl = AppConfig.OFFICIAL_APK_URL,
+            updateMessage = "New features ready."
+        )
+        var cardUrl = ""
+        var bannerUrl = ""
+        var checked = false
+        composeRule.setContent {
+            LigaArenaTheme {
+                androidx.compose.foundation.layout.Column {
+                    com.example.ui.components.UpdateAlertBanner(
+                        appConfig = cfg,
+                        onUpdateNow = { bannerUrl = it }
+                    )
+                    com.example.ui.components.UserAppUpdateCard(
+                        appConfig = cfg,
+                        currentVersionName = "1.2",
+                        currentVersionCode = 3L,
+                        isChecking = false,
+                        onUpdateNow = { cardUrl = it },
+                        onCheckForUpdate = { checked = true }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("update_alert_banner", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("user_app_update_card", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("update_alert_banner_button", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("user_panel_update_now_button", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("user_panel_check_update_button", useUnmergedTree = true).performClick()
+        org.junit.Assert.assertEquals(AppConfig.OFFICIAL_APK_URL, bannerUrl)
+        org.junit.Assert.assertEquals(AppConfig.OFFICIAL_APK_URL, cardUrl)
+        org.junit.Assert.assertTrue(checked)
+    }
 }
 
 

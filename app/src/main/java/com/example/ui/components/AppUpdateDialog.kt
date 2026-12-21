@@ -342,3 +342,233 @@ fun AppUpdateDialog(
         }
     )
 }
+
+@Composable
+fun UserAppUpdateCard(
+    appConfig: AppConfig,
+    currentVersionName: String,
+    currentVersionCode: Long,
+    isChecking: Boolean,
+    onUpdateNow: (String) -> Unit,
+    onCheckForUpdate: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val updateAvailable = appConfig.isUpdateAvailableFor(currentVersionCode, currentVersionName)
+    val accent = when {
+        updateAvailable && appConfig.updateForceRequired -> CrimsonFire
+        updateAvailable -> SolarAmber
+        else -> EmeraldWin
+    }
+    val statusLabel = when {
+        updateAvailable && appConfig.updateForceRequired -> "REQUIRED"
+        updateAvailable -> "NEW UPDATE"
+        else -> "UP TO DATE"
+    }
+    val targetUrl = appConfig.normalizedUpdateDownloadUrl.ifBlank { AppConfig.OFFICIAL_APK_URL }
+
+    Surface(
+        color = SlateCard,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("user_app_update_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SystemUpdate,
+                        contentDescription = "App Update",
+                        tint = accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = "APP UPDATE",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = accent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                StatusBadge(statusLabel, accent)
+            }
+
+            Surface(
+                color = CarbonSurface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, BorderSteel),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Installed", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Text(
+                            "v$currentVersionName (Build $currentVersionCode)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Latest Published", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Text(
+                            if (appConfig.updateEnabled) {
+                                "v${appConfig.latestVersionName} (Build ${appConfig.latestVersionCode})"
+                            } else {
+                                "v$currentVersionName (Build $currentVersionCode)"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (updateAvailable) EmeraldWin else TacticalCyan,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            if (updateAvailable) {
+                Text(
+                    text = appConfig.updateMessage.ifBlank {
+                        "A newer version of Fire8 is available! Tap Update Now to download and install."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TacticalCyan
+                )
+            } else {
+                Text(
+                    text = "You are on the latest version. You will get an alert whenever a new update is published.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { onUpdateNow(targetUrl) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (updateAvailable) SolarAmber else EmeraldWin,
+                        contentColor = ObsidianBg
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("user_panel_update_now_button")
+                ) {
+                    Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (updateAvailable) "Update Now" else "Download APK",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onCheckForUpdate,
+                    enabled = !isChecking,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("user_panel_check_update_button")
+                ) {
+                    if (isChecking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = TacticalCyan
+                        )
+                    } else {
+                        Icon(Icons.Default.Refresh, contentDescription = "Check for update", tint = TacticalCyan, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Text("Check", color = TacticalCyan, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun UpdateAlertBanner(
+    appConfig: AppConfig,
+    onUpdateNow: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = if (appConfig.updateForceRequired) CrimsonFire else SolarAmber
+    val targetUrl = appConfig.normalizedUpdateDownloadUrl.ifBlank { AppConfig.OFFICIAL_APK_URL }
+
+    Surface(
+        color = accent.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .testTag("update_alert_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.SystemUpdate,
+                contentDescription = "New update alert",
+                tint = accent,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "New Fire8 Update v${appConfig.latestVersionName}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = accent,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = appConfig.updateMessage.ifBlank { "Latest version ready to download." },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextPrimary,
+                    maxLines = 1
+                )
+            }
+            Button(
+                onClick = { onUpdateNow(targetUrl) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accent,
+                    contentColor = ObsidianBg
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("update_alert_banner_button")
+            ) {
+                Text("Update Now", fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+    }
+}

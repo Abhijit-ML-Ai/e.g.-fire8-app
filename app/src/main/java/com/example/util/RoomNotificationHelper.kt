@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -16,21 +17,25 @@ import com.example.R
 
 /**
  * Local notification helper for alerting joined players the moment Room ID & Password
- * are revealed, including their assigned Free Fire custom slot number.
+ * are revealed, and notifying all users when a new Fire8 APK update is published.
  */
 object RoomNotificationHelper {
     const val CHANNEL_ID = "room_credentials_alerts"
+    const val UPDATE_CHANNEL_ID = "app_update_alerts"
     private const val CHANNEL_NAME = "Room ID & Password Alerts"
     private const val CHANNEL_DESC = "Alerts when your Free Fire custom Room ID, Password, and Slot # are ready."
+    private const val UPDATE_CHANNEL_NAME = "App Update Alerts"
+    private const val UPDATE_CHANNEL_DESC = "Alerts when a new Fire8 APK version is published to download."
     private const val PREFS_NAME = "fire8_room_alerts"
     private const val KEY_ALERTED_IDS = "alerted_tournament_ids"
+    private const val KEY_ALERTED_UPDATE_VERSION = "alerted_update_version_key"
+    private const val UPDATE_NOTIFICATION_ID = 90081
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
-            val existing = manager.getNotificationChannel(CHANNEL_ID)
-            if (existing == null) {
+            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
                     CHANNEL_NAME,
@@ -40,6 +45,17 @@ object RoomNotificationHelper {
                     enableVibration(true)
                 }
                 manager.createNotificationChannel(channel)
+            }
+            if (manager.getNotificationChannel(UPDATE_CHANNEL_ID) == null) {
+                val updateChannel = NotificationChannel(
+                    UPDATE_CHANNEL_ID,
+                    UPDATE_CHANNEL_NAME,
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = UPDATE_CHANNEL_DESC
+                    enableVibration(true)
+                }
+                manager.createNotificationChannel(updateChannel)
             }
         }
     }
@@ -62,6 +78,81 @@ object RoomNotificationHelper {
         val current = prefs.getStringSet(KEY_ALERTED_IDS, emptySet())?.toMutableSet() ?: mutableSetOf()
         current.add(tournamentId)
         prefs.edit().putStringSet(KEY_ALERTED_IDS, current).apply()
+    }
+
+    fun getAlertedUpdateVersionKey(context: Context): String? {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_ALERTED_UPDATE_VERSION, null)
+    }
+
+    fun markUpdateAlerted(context: Context, versionKey: String) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_ALERTED_UPDATE_VERSION, versionKey).apply()
+    }
+
+    fun showAppUpdateNotification(
+        context: Context,
+        versionName: String,
+        versionCode: Long,
+        message: String,
+        downloadUrl: String,
+        isMandatory: Boolean
+    ) {
+        ensureChannel(context)
+        if (!hasNotificationPermission(context)) return
+
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openAppPendingIntent = PendingIntent.getActivity(
+            context,
+            UPDATE_NOTIFICATION_ID,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = if (isMandatory) {
+            "Fire8 Update Required (v$versionName)"
+        } else {
+            "New Fire8 Update Available (v$versionName)"
+        }
+        val cleanMsg = message.trim().ifBlank {
+            "Build $versionCode is ready to download. Tap Update Now to install the latest version."
+        }
+        val body = "v$versionName (Build $versionCode) • $cleanMsg"
+
+        val builder = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_room)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openAppPendingIntent)
+
+        val normalizedUrl = downloadUrl.trim()
+        if (normalizedUrl.startsWith("https://", ignoreCase = true) ||
+            normalizedUrl.startsWith("http://", ignoreCase = true)
+        ) {
+            val downloadIntent = Intent(Intent.ACTION_VIEW, Uri.parse(normalizedUrl)).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            val downloadPendingIntent = PendingIntent.getActivity(
+                context,
+                UPDATE_NOTIFICATION_ID + 1,
+                downloadIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                R.drawable.ic_notification_room,
+                "Update Now",
+                downloadPendingIntent
+            )
+        }
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(UPDATE_NOTIFICATION_ID, builder.build())
+        }
     }
 
     fun showRoomReadyNotification(

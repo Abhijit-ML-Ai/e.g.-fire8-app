@@ -90,6 +90,7 @@ import com.example.util.LoginAgreementStore
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.CopyableCredentialRow
 import com.example.ui.components.MandatoryUpdateGateScreen
+import com.example.ui.components.UpdateAlertBanner
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.ArenaHomeScreen
 import com.example.ui.screens.AuthScreen
@@ -367,6 +368,31 @@ private fun ArenaShell(
         }
     }
 
+    LaunchedEffect(
+        updateAvailable,
+        appConfig.latestVersionCode,
+        appConfig.latestVersionName,
+        appConfig.updateForceRequired,
+        appConfig.updatedAt
+    ) {
+        if (!updateAvailable) return@LaunchedEffect
+        val versionKey = "${appConfig.latestVersionCode}_${appConfig.latestVersionName}_${appConfig.updatedAt?.seconds ?: 0L}"
+        if (RoomNotificationHelper.getAlertedUpdateVersionKey(context) != versionKey) {
+            RoomNotificationHelper.markUpdateAlerted(context, versionKey)
+            RoomNotificationHelper.showAppUpdateNotification(
+                context = context,
+                versionName = appConfig.latestVersionName,
+                versionCode = appConfig.latestVersionCode,
+                message = appConfig.updateMessage,
+                downloadUrl = appConfig.normalizedUpdateDownloadUrl,
+                isMandatory = appConfig.updateForceRequired
+            )
+            if (!(appConfig.updateForceRequired && role != UserRole.ADMIN)) {
+                showToast("New Fire8 update v${appConfig.latestVersionName} published! Tap Update Now.")
+            }
+        }
+    }
+
     if (updateAvailable && appConfig.updateForceRequired && role != UserRole.ADMIN) {
         MandatoryUpdateGateScreen(
             appConfig = appConfig,
@@ -450,8 +476,15 @@ private fun ArenaShell(
                     }
                 }
 
-                Box(modifier = Modifier.weight(1f)) {
-                    when (currentTab) {
+                Column(modifier = Modifier.weight(1f)) {
+                    if (updateAvailable) {
+                        UpdateAlertBanner(
+                            appConfig = appConfig,
+                            onUpdateNow = openUpdateUrl
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        when (currentTab) {
                         ArenaTab.ARENA -> ArenaHomeScreen(
                             profile = profile,
                             appConfig = appConfig,
@@ -645,6 +678,7 @@ private fun ArenaShell(
                             myDisputes = myDisputes,
                             myRegistrations = (myRegistrationsState as? UiState.Success)?.data ?: emptyList(),
                             isBusy = isBusy,
+                            isCheckingUpdate = isCheckingUpdate,
                             onSaveIdentity = vm::updateIdentity,
                             onRedeemReferralCode = vm::redeemReferralCode,
                             onSubmitDispute = { category, subject, description, tourId, tourTitle, proof ->
@@ -656,8 +690,28 @@ private fun ArenaShell(
                                     showToast("Syncing your profile, please try again.")
                                 }
                             },
+                            onUpdateNow = openUpdateUrl,
+                            onCheckForUpdate = {
+                                vm.refreshAppConfig { ok ->
+                                    if (!ok) {
+                                        showToast("Could not check for updates right now. Please check your internet.")
+                                    } else {
+                                        val latest = vm.appConfig.value
+                                        val hasNew = latest.isUpdateAvailableFor(
+                                            BuildConfig.VERSION_CODE.toLong(),
+                                            BuildConfig.VERSION_NAME
+                                        )
+                                        if (hasNew) {
+                                            showToast("New update v${latest.latestVersionName} (Build ${latest.latestVersionCode}) is ready!")
+                                        } else {
+                                            showToast("You're on the latest version (v${BuildConfig.VERSION_NAME}).")
+                                        }
+                                    }
+                                }
+                            },
                             onShowMessage = showToast
                         )
+                    }
                     }
                 }
             }
