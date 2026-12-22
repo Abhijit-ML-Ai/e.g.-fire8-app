@@ -2478,3 +2478,107 @@ test("Admin-only staff action alerts allow Staff create but block non-Admin read
   await assertSucceeds(admin.collection("admin_alerts").doc("alert_1").update({ readByAdmin: true }));
   await assertSucceeds(admin.collection("admin_alerts").doc("alert_1").delete());
 });
+
+test("Admin and Staff updates succeed cleanly across users, tournaments, registrations, and transactions", async () => {
+  const now = pastDate(2000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("staff").doc(STAFF_UID).set({
+      userId: STAFF_UID,
+      email: "staff@gmail.com",
+      grantedBy: ADMIN_UID,
+      createdAt: now,
+    });
+    await db.collection("users").doc(ALICE_UID).set({
+      ...makeUserPayload(ALICE_UID, "alice@gmail.com"),
+      walletBalance: 100,
+      winningBalance: 50,
+    });
+    await db.collection("tournaments").doc("tour_admin_test").set(makeTournamentPayload(STAFF_UID));
+    await db.collection("tournaments").doc("tour_admin_test").collection("registrations").doc(ALICE_UID).set({
+      tournamentId: "tour_admin_test",
+      tournamentTitle: "Bermuda Full Map Pro #101",
+      mode: "FULL_MAP",
+      userId: ALICE_UID,
+      inGameName: "FF_KING",
+      ffUid: "1234567890",
+      slotNumber: 1,
+      entryPaid: 50,
+      kills: 0,
+      killReward: 0,
+      placementBonus: 0,
+      totalPayout: 0,
+      settled: false,
+      joinedAt: now,
+      updatedAt: now,
+    });
+    await db.collection("transactions").doc("tx_admin_dep").set({
+      userId: ALICE_UID,
+      userEmail: "alice@gmail.com",
+      inGameName: "FF_KING",
+      ffUid: "1234567890",
+      type: "DEPOSIT",
+      amount: 300,
+      status: "PENDING",
+      proofScreenshotBase64: "cHJvb2Y=",
+      note: "Deposit request",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const admin = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const staff = testEnv.authenticatedContext(STAFF_UID, { email: "staff@gmail.com", email_verified: true }).firestore();
+
+  // Admin can adjust user wallet, toggle ban, change role, update tournament, and settle registration
+  await assertSucceeds(admin.collection("users").doc(ALICE_UID).update({
+    walletBalance: 400,
+    winningBalance: 150,
+    updatedAt: pastDate(500),
+  }));
+  await assertSucceeds(admin.collection("users").doc(ALICE_UID).update({
+    banned: true,
+    banType: "PERMANENT",
+    banUntil: null,
+    banStrikes: 2,
+    banReason: "Admin test ban",
+    updatedAt: pastDate(400),
+  }));
+  await assertSucceeds(admin.collection("users").doc(ALICE_UID).update({
+    banned: false,
+    banType: "",
+    banUntil: null,
+    banStrikes: 0,
+    banReason: "",
+    role: "staff",
+    updatedAt: pastDate(300),
+  }));
+  await assertSucceeds(admin.collection("tournaments").doc("tour_admin_test").update({
+    status: "LIVE",
+    roomRevealed: true,
+    updatedAt: pastDate(300),
+  }));
+  await assertSucceeds(admin.collection("tournaments").doc("tour_admin_test").collection("registrations").doc(ALICE_UID).update({
+    kills: 5,
+    killReward: 125,
+    placementBonus: 100,
+    totalPayout: 225,
+    settled: true,
+    updatedAt: pastDate(300),
+  }));
+
+  // Staff can approve deposit transaction, adjust player wallet/ban, and list users/transactions
+  await assertSucceeds(staff.collection("users").get());
+  await assertSucceeds(staff.collection("transactions").get());
+  await assertSucceeds(staff.collection("transactions").doc("tx_admin_dep").update({
+    status: "APPROVED",
+    processedBy: STAFF_UID,
+    note: "Deposit Approved by Staff",
+    updatedAt: pastDate(200),
+  }));
+  await assertSucceeds(staff.collection("users").doc(ALICE_UID).update({
+    walletBalance: 700,
+    updatedAt: pastDate(200),
+  }));
+});
+

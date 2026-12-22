@@ -227,6 +227,9 @@ class ArenaViewModel(
                     .filterIsInstance<FirebaseFirestoreException>()
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
+                val root = firestoreError ?: error
+                Log.w("ArenaVM", "Failed to load users list", root)
+                _events.tryEmit("Users sync failed: ${root.localizedMessage ?: "Permission or network error"}")
                 emit(emptyList())
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -247,6 +250,9 @@ class ArenaViewModel(
                     .filterIsInstance<FirebaseFirestoreException>()
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
+                val root = firestoreError ?: error
+                Log.w("ArenaVM", "Failed to load staff emails", root)
+                _events.tryEmit("Staff list sync failed: ${root.localizedMessage ?: "Permission or network error"}")
                 emit(emptyList())
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -261,6 +267,9 @@ class ArenaViewModel(
                     .filterIsInstance<FirebaseFirestoreException>()
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
+                val root = firestoreError ?: error
+                Log.w("ArenaVM", "Failed to load admin alerts", root)
+                _events.tryEmit("Admin alerts sync failed: ${root.localizedMessage ?: "Permission or network error"}")
                 emit(emptyList())
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -275,6 +284,9 @@ class ArenaViewModel(
                     .filterIsInstance<FirebaseFirestoreException>()
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
+                val root = firestoreError ?: error
+                Log.w("ArenaVM", "Failed to load wallet queue", root)
+                _events.tryEmit("Wallet queue sync failed: ${root.localizedMessage ?: "Permission or network error"}")
                 emit(emptyList())
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -286,6 +298,7 @@ class ArenaViewModel(
                     .filterIsInstance<FirebaseFirestoreException>()
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
+                Log.w("ArenaVM", "Failed to load referrals", firestoreError ?: error)
                 emit(emptyList())
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -297,6 +310,7 @@ class ArenaViewModel(
                     .filterIsInstance<FirebaseFirestoreException>()
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
+                Log.w("ArenaVM", "Failed to load user disputes", firestoreError ?: error)
                 emit(emptyList())
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -312,6 +326,9 @@ class ArenaViewModel(
                     .filterIsInstance<FirebaseFirestoreException>()
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
+                val root = firestoreError ?: error
+                Log.w("ArenaVM", "Failed to load disputes queue", root)
+                _events.tryEmit("Disputes sync failed: ${root.localizedMessage ?: "Permission or network error"}")
                 emit(emptyList())
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())

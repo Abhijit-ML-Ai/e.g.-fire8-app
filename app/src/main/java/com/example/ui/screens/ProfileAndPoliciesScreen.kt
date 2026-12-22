@@ -54,7 +54,6 @@ import com.example.data.model.Registration
 import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
 import com.example.data.repository.ArenaRepository
-import com.example.ui.components.AppPermissionsCard
 import com.example.ui.components.EditIdentityDialog
 import com.example.ui.components.RaiseDisputeDialog
 import com.example.ui.components.ReferralProgramCard
@@ -242,13 +241,6 @@ fun ProfileAndPoliciesScreen(
                 isChecking = isCheckingUpdate,
                 onUpdateNow = onUpdateNow,
                 onCheckForUpdate = onCheckForUpdate
-            )
-        }
-
-        // App Permissions Card (Camera, Contacts, Approximate Location, Notifications)
-        item {
-            AppPermissionsCard(
-                onShowMessage = onShowMessage
             )
         }
 

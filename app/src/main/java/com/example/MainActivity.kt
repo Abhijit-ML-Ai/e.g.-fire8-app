@@ -1,16 +1,12 @@
 package com.example
 
-import android.Manifest
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -93,6 +90,8 @@ import com.example.util.LoginAgreementStore
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.CopyableCredentialRow
 import com.example.ui.components.MandatoryUpdateGateScreen
+import com.example.ui.components.StartupPermissionsScreen
+import com.example.ui.components.StartupPermissionsStore
 import com.example.ui.components.UpdateAlertBanner
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.ArenaHomeScreen
@@ -184,6 +183,9 @@ fun AppNavigation(
     var preLoginConfig by remember { mutableStateOf(AppConfig()) }
     var preLoginChecking by remember { mutableStateOf(false) }
     var preLoginRefreshTick by remember { mutableIntStateOf(0) }
+    var permissionsStepDone by remember {
+        mutableStateOf(!StartupPermissionsStore.shouldShow(context))
+    }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -296,9 +298,13 @@ fun AppNavigation(
                     }
                 }
             )
+        } else if (!permissionsStepDone) {
+            StartupPermissionsScreen(onCompleted = { permissionsStepDone = true })
         } else {
             AuthScreen(onAuthSuccess = { currentUser = auth.currentUser })
         }
+    } else if (!permissionsStepDone) {
+        StartupPermissionsScreen(onCompleted = { permissionsStepDone = true })
     } else {
         val uid = user.uid
         val email = user.email?.trim()?.takeIf { it.isNotBlank() }
@@ -372,18 +378,9 @@ private fun ArenaShell(
     val alertedRoomIds = remember(currentUserId) {
         RoomNotificationHelper.getAlertedTournamentIds(context).toMutableSet()
     }
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { /* handled gracefully; in-app alert dialog always works regardless */ }
-
     LaunchedEffect(Unit) {
         vm.refreshAppConfig()
         RoomNotificationHelper.ensureChannel(context)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            !RoomNotificationHelper.hasNotificationPermission(context)
-        ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
     }
 
     DisposableEffect(lifecycleOwner, vm) {
@@ -609,7 +606,14 @@ private fun ArenaShell(
                                 selected = selected,
                                 onClick = { currentTabName = tab.name },
                                 icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                label = { Text(tab.label, maxLines = 1) },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = accent,
                                     selectedTextColor = accent,

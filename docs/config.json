@@ -1,16 +1,16 @@
 {
   "appName": "Fire8",
-  "versionName": "1.3",
-  "versionCode": 4,
+  "versionName": "1.4",
+  "versionCode": 5,
   "apkUrl": "https://github.com/Abhijit-ML-Ai/e.g.-fire8-app/releases/download/latest/Fire8.apk",
-  "updatedAt": "2026-12-21",
+  "updatedAt": "2026-12-22",
   "minAndroid": "Android 7.0+",
   "packageId": "com.aistudio.ligaarena.k7m2px",
   "supportEmail": "abhijeetgaming804@gmail.com",
   "releaseNotes": [
-    "Compulsory update gate now checks & enforces updates BEFORE login and on app resume",
-    "Direct APK DownloadManager file download progress & completion notifications",
-    "User Panel App Permissions card (Notifications, Camera, Contacts, Approximate Location)",
-    "Admin Signed Agreements viewer with drawn signatures, Firestore DB info, and Admin-only Staff action alerts"
+    "Fixed Staff & Admin panel Firestore permission limits so all user, match, wallet, and ban controls work reliably",
+    "Added visible sync error diagnostics in Staff & Admin panels instead of silently blank lists",
+    "Moved app permissions out of Profile into a compulsory one-time startup screen (Notifications, Camera, Contacts, Approximate Location)",
+    "Improved bottom navigation label fitting on compact phones"
   ]
 }

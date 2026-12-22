@@ -255,6 +255,7 @@ class ArenaCrashRegressionTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Support Email", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("abhijeetgaming804@gmail.com", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("app_permissions_card").assertDoesNotExist()
     }
 
     @Test
@@ -342,6 +343,14 @@ class ArenaCrashRegressionTest {
         composeRule.onNodeWithTag("admin_disputes_tab").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Policies").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("admin_full_map_tab").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("admin_update_tab").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("admin_agreements_tab").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("admin_alerts_tab").performScrollTo().performClick()
         composeRule.waitForIdle()
     }
 
@@ -1112,6 +1121,31 @@ class ArenaCrashRegressionTest {
         org.junit.Assert.assertEquals(AppConfig.OFFICIAL_APK_URL, bannerUrl)
         org.junit.Assert.assertEquals(AppConfig.OFFICIAL_APK_URL, cardUrl)
         org.junit.Assert.assertTrue(checked)
+    }
+
+    @Test
+    fun `StartupPermissionsScreen lists all four permissions and shows Allow action`() {
+        val context = ensureTestFirebaseInitialized()
+        context.getSharedPreferences("fire8_permissions_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        org.junit.Assert.assertFalse(com.example.ui.components.StartupPermissionsStore.isCompleted(context))
+        composeRule.setContent {
+            LigaArenaTheme {
+                com.example.ui.components.StartupPermissionsScreen(
+                    onCompleted = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("startup_permissions_screen", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("startup_perm_row_notifications", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("startup_perm_row_camera", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("startup_perm_row_contacts", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("startup_perm_row_location", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("startup_permissions_allow_button", useUnmergedTree = true).assertExists()
+
+        com.example.ui.components.StartupPermissionsStore.markCompleted(context)
+        org.junit.Assert.assertTrue(com.example.ui.components.StartupPermissionsStore.isCompleted(context))
+        org.junit.Assert.assertFalse(com.example.ui.components.StartupPermissionsStore.shouldShow(context))
     }
 }
 

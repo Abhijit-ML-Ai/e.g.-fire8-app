@@ -428,6 +428,24 @@ service cloud.firestore {
                         (incoming().role == 'admin' && isBootstrappedAdmin()) ||
                         (incoming().role == 'staff' && isWhitelistedStaff()));
 
+      allow update: if isAdmin() &&
+                       isValidId(userId) &&
+                       isValidUserUpdate(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt;
+
+      allow update: if isStaff() &&
+                       isValidId(userId) &&
+                       isValidUserUpdate(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().role == existing().role &&
+                       incoming().email == existing().email &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'walletBalance', 'winningBalance', 'totalKills', 'matchesPlayed', 'totalEarnings',
+                         'banned', 'banStrikes', 'banType', 'banUntil', 'banReason', 'updatedAt'
+                       ]);
+
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
                        isValidUserUpdate(incoming()) &&
@@ -496,15 +514,7 @@ service cloud.firestore {
                           incoming().lastWinTourId is string &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['winningBalance', 'totalEarnings', 'lastWinTourId', 'updatedAt']) &&
                           !isCurrentlyBanned(existing()) &&
-                          isAtomicUserWinPayout(userId)) ||
-                         (incoming().role == existing().role &&
-                          incoming().email == existing().email &&
-                          incoming().diff(existing()).affectedKeys().hasOnly([
-                            'walletBalance', 'winningBalance', 'totalKills', 'matchesPlayed', 'totalEarnings',
-                            'banned', 'banStrikes', 'banType', 'banUntil', 'banReason', 'updatedAt'
-                          ]) &&
-                          isStaff()) ||
-                         isAdmin()
+                          isAtomicUserWinPayout(userId))
                        );
 
       allow delete: if false;
@@ -607,6 +617,14 @@ service cloud.firestore {
                           (!('creatorRole' in incoming()) || incoming().creatorRole == 'user') &&
                           isUserCsCreate(incoming()))
                        );
+      allow update: if isStaffOrAdmin() &&
+                       isValidId(tournamentId) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       ((!('creatorRole' in existing()) || existing().creatorRole != 'user') ||
+                        (incoming().commissionPercent == 20 && incoming().mode == 'CLASH_SQUAD')) &&
+                       isValidTournament(incoming());
+
       allow update: if isSignedIn() &&
                        isValidId(tournamentId) &&
                        incoming().createdBy == existing().createdBy &&
@@ -672,7 +690,12 @@ service cloud.firestore {
                             'csGunAttributes', 'csFallDamage', 'csAirdrop', 'csAllGuns',
                             'csAllowedGuns', 'updatedAt'
                           ]) &&
-                          isValidTournament(incoming())) ||
+                          incoming().mapName is string && incoming().mapName.size() >= 2 && incoming().mapName.size() <= 40 &&
+                          incoming().teamType is string && incoming().teamType.size() >= 2 && incoming().teamType.size() <= 20 &&
+                          incoming().scheduledTimeText is string && incoming().scheduledTimeText.size() >= 2 && incoming().scheduledTimeText.size() <= 80 &&
+                          (!('csRounds' in incoming()) || (incoming().csRounds is int && incoming().csRounds in [7, 11, 13, 15])) &&
+                          (!('csDefaultCoin' in incoming()) || (incoming().csDefaultCoin is int && incoming().csDefaultCoin >= 0 && incoming().csDefaultCoin <= 20000)) &&
+                          (!('csAllowedGuns' in incoming()) || (incoming().csAllowedGuns is list && incoming().csAllowedGuns.size() <= 60))) ||
                          (existing().createdBy == request.auth.uid &&
                           existing().mode == 'CLASH_SQUAD' &&
                           existing().status in ['UPCOMING', 'LIVE'] &&
@@ -698,8 +721,7 @@ service cloud.firestore {
                               ? existing().opponentJoinedAt
                               : existing().updatedAt) + duration.value(10, 'm'))) &&
                           (existing().createdBy == request.auth.uid ||
-                           exists(/databases/$(database)/documents/tournaments/$(tournamentId)/registrations/$(request.auth.uid)))) ||
-                         (isStaffOrAdmin() && isValidTournament(incoming()))
+                           exists(/databases/$(database)/documents/tournaments/$(tournamentId)/registrations/$(request.auth.uid))))
                        );
       function isCompletedParticipantDelete(tourData) {
         return isSignedIn() &&
@@ -777,6 +799,13 @@ service cloud.firestore {
                          incoming().totalPayout == 0 &&
                          incoming().settled == false &&
                          existsAfter(/databases/$(database)/documents/tournaments/$(tournamentId));
+        allow update: if isStaffOrAdmin() &&
+                         isValidId(tournamentId) &&
+                         isValidId(userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().tournamentId == existing().tournamentId &&
+                         incoming().joinedAt == existing().joinedAt &&
+                         isValidRegistration(incoming());
         allow update: if isSignedIn() &&
                          isValidId(tournamentId) &&
                          isValidId(userId) &&
@@ -823,8 +852,7 @@ service cloud.firestore {
                               get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.mode == 'CLASH_SQUAD' &&
                               get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.roomRevealed == true &&
                               isLoserSettlingWinnerReg(tournamentId, userId))
-                           )) ||
-                           (isStaffOrAdmin() && isValidRegistration(incoming()))
+                           ))
                          );
         allow delete: if isValidId(tournamentId) && isValidId(userId) &&
                          (isStaffOrAdmin() ||
@@ -876,6 +904,7 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isValidId(txId) &&
                        isValidTransaction(incoming()) && (
+                         isStaffOrAdmin() ||
                          (incoming().userId == request.auth.uid && (
                            (incoming().type == 'DEPOSIT' && incoming().status == 'PENDING' &&
                             ('proofScreenshotBase64' in incoming()) &&
@@ -895,8 +924,7 @@ service cloud.firestore {
                           existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
                           incoming().amount == expectedReferralBonus() &&
                           (incoming().userId == request.auth.uid ||
-                           incoming().userId == getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerUid)) ||
-                         isStaffOrAdmin()
+                           incoming().userId == getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerUid))
                        );
 
       allow update: if isStaffOrAdmin() &&
@@ -951,10 +979,10 @@ service cloud.firestore {
       allow create, update: if isSignedIn() &&
                                isValidId(matchId) &&
                                isValidCompletedMatch(incoming()) && (
+                                 isStaffOrAdmin() ||
                                  (request.auth.uid in incoming().participantIds &&
                                   existsAfter(/databases/$(database)/documents/tournaments/$(matchId)) &&
-                                  getAfter(/databases/$(database)/documents/tournaments/$(matchId)).data.status == 'COMPLETED') ||
-                                 isStaffOrAdmin()
+                                  getAfter(/databases/$(database)/documents/tournaments/$(matchId)).data.status == 'COMPLETED')
                                );
       allow delete: if isAdmin();
     }
