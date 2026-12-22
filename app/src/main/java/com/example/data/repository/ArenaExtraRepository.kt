@@ -329,7 +329,7 @@ class ArenaExtraRepository(
         if (cleanDesc.length < 5) {
             return Result.failure(IllegalArgumentException("Please describe your issue clearly (at least 5 characters)."))
         }
-        if (proofScreenshotBase64.length > 350_000) {
+        if (proofScreenshotBase64.length > 720_000) {
             return Result.failure(IllegalArgumentException("Screenshot is too large. Please pick a smaller image."))
         }
         return try {

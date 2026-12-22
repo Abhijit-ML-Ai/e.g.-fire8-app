@@ -53,7 +53,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,6 +100,7 @@ fun WinningScreenshotUploadDialog(
     onSubmit: (victoryScreenshotBase64: String, historyScreenshotBase64: String, note: String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var victoryBase64 by remember(existingRegistration?.id) {
         mutableStateOf(existingRegistration?.winningScreenshotBase64 ?: "")
     }
@@ -105,19 +110,27 @@ fun WinningScreenshotUploadDialog(
     var note by remember(existingRegistration?.id) {
         mutableStateOf(existingRegistration?.screenshotNote ?: "")
     }
+    var isEncodingVictory by remember { mutableStateOf(false) }
+    var isEncodingHistory by remember { mutableStateOf(false) }
     val victoryBitmap = remember(victoryBase64) { decodeQrBase64(victoryBase64) }
     val historyBitmap = remember(historyBase64) { decodeQrBase64(historyBase64) }
-    val bothUploaded = victoryBase64.isNotBlank() && historyBase64.isNotBlank()
+    val bothUploaded = victoryBase64.isNotBlank() && historyBase64.isNotBlank() && !isEncodingVictory && !isEncodingHistory
 
     val victoryPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val encoded = encodeScreenshotUriToBase64(context, uri)
-            if (encoded != null) {
-                victoryBase64 = encoded
-            } else {
-                onShowMessage("Could not process Proof 1 screenshot. Try a standard phone screenshot.")
+            isEncodingVictory = true
+            scope.launch {
+                val encoded = withContext(Dispatchers.IO) {
+                    encodeScreenshotUriToBase64(context, uri)
+                }
+                isEncodingVictory = false
+                if (encoded != null) {
+                    victoryBase64 = encoded
+                } else {
+                    onShowMessage("Could not process Proof 1 screenshot. Try a standard phone screenshot.")
+                }
             }
         }
     }
@@ -126,11 +139,17 @@ fun WinningScreenshotUploadDialog(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val encoded = encodeScreenshotUriToBase64(context, uri)
-            if (encoded != null) {
-                historyBase64 = encoded
-            } else {
-                onShowMessage("Could not process Proof 2 screenshot. Try a standard phone screenshot.")
+            isEncodingHistory = true
+            scope.launch {
+                val encoded = withContext(Dispatchers.IO) {
+                    encodeScreenshotUriToBase64(context, uri)
+                }
+                isEncodingHistory = false
+                if (encoded != null) {
+                    historyBase64 = encoded
+                } else {
+                    onShowMessage("Could not process Proof 2 screenshot. Try a standard phone screenshot.")
+                }
             }
         }
     }
@@ -186,9 +205,13 @@ fun WinningScreenshotUploadDialog(
                     exampleResId = R.drawable.proof_example_victory,
                     exampleCaption = "Example: Post-match VICTORY screen",
                     selectedBitmap = victoryBitmap,
-                    buttonLabel = if (victoryBitmap != null) "Change Screenshot 1" else "Upload Screenshot 1 (In-Game)",
+                    buttonLabel = when {
+                        isEncodingVictory -> "Processing HD Proof 1..."
+                        victoryBitmap != null -> "Change Screenshot 1 (HD)"
+                        else -> "Upload Screenshot 1 (In-Game HD)"
+                    },
                     buttonTag = "pick_winning_screenshot_button",
-                    isBusy = isBusy,
+                    isBusy = isBusy || isEncodingVictory,
                     isVictory = true,
                     onPick = {
                         victoryPickerLauncher.launch(
@@ -203,9 +226,13 @@ fun WinningScreenshotUploadDialog(
                     exampleResId = R.drawable.proof_example_history,
                     exampleCaption = "Example: Profile -> History -> BOOYAH!",
                     selectedBitmap = historyBitmap,
-                    buttonLabel = if (historyBitmap != null) "Change Screenshot 2" else "Upload Screenshot 2 (Game History)",
+                    buttonLabel = when {
+                        isEncodingHistory -> "Processing HD Proof 2..."
+                        historyBitmap != null -> "Change Screenshot 2 (HD)"
+                        else -> "Upload Screenshot 2 (History HD)"
+                    },
                     buttonTag = "pick_history_screenshot_button",
-                    isBusy = isBusy,
+                    isBusy = isBusy || isEncodingHistory,
                     isVictory = false,
                     onPick = {
                         historyPickerLauncher.launch(

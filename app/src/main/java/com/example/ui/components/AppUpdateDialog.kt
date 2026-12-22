@@ -24,6 +24,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -31,6 +34,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -46,6 +50,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.AppConfig
+import com.example.util.ApkDownloadHelper
+import com.example.util.ApkDownloadState
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CarbonSurface
 import com.example.ui.theme.CrimsonFire
@@ -64,7 +70,9 @@ fun MandatoryUpdateGateScreen(
     currentVersionCode: Long,
     isChecking: Boolean,
     onUpdateNow: (String) -> Unit,
-    onCheckAgain: () -> Unit
+    onCheckAgain: () -> Unit,
+    downloadState: ApkDownloadState = ApkDownloadState.Idle,
+    onOpenInstaller: () -> Unit = {}
 ) {
     // Prevent exiting the required update gate via hardware/gesture back button.
     BackHandler { }
@@ -186,21 +194,68 @@ fun MandatoryUpdateGateScreen(
                     }
                 }
 
-                Button(
-                    onClick = { onUpdateNow(appConfig.normalizedUpdateDownloadUrl) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SolarAmber,
-                        contentColor = ObsidianBg
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .testTag("mandatory_update_now_button")
-                ) {
-                    Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Update Now", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                UpdateDownloadProgressSection(
+                    downloadState = downloadState,
+                    onOpenInstaller = onOpenInstaller
+                )
+
+                val isDownloading = downloadState is ApkDownloadState.Downloading
+                val isCompleted = downloadState is ApkDownloadState.Completed
+                val isFailed = downloadState is ApkDownloadState.Failed
+
+                if (isCompleted) {
+                    TextButton(
+                        onClick = { onUpdateNow(appConfig.normalizedUpdateDownloadUrl) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("mandatory_update_now_button")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, tint = TacticalCyan, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Download Again", color = TacticalCyan, fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    Button(
+                        onClick = { onUpdateNow(appConfig.normalizedUpdateDownloadUrl) },
+                        enabled = !isDownloading,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SolarAmber,
+                            contentColor = ObsidianBg,
+                            disabledContainerColor = SolarAmber.copy(alpha = 0.45f),
+                            disabledContentColor = ObsidianBg
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("mandatory_update_now_button")
+                    ) {
+                        if (isDownloading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = ObsidianBg
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (downloadState.progressPercent > 0) {
+                                    "Downloading ${downloadState.progressPercent}%"
+                                } else {
+                                    "Starting Download..."
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        } else {
+                            Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (isFailed) "Retry Download" else "Update Now",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
 
                 OutlinedButton(
@@ -247,7 +302,9 @@ fun AppUpdateDialog(
     currentVersionCode: Long,
     isAdmin: Boolean,
     onUpdateNow: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    downloadState: ApkDownloadState = ApkDownloadState.Idle,
+    onOpenInstaller: () -> Unit = {}
 ) {
     val isMandatory = appConfig.updateForceRequired && !isAdmin
     AlertDialog(
@@ -307,6 +364,10 @@ fun AppUpdateDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = TacticalCyan
                 )
+                UpdateDownloadProgressSection(
+                    downloadState = downloadState,
+                    onOpenInstaller = onOpenInstaller
+                )
                 if (appConfig.updateForceRequired && isAdmin) {
                     Text(
                         text = "Admin bypass available so you can always adjust update settings.",
@@ -317,17 +378,49 @@ fun AppUpdateDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onUpdateNow(appConfig.normalizedUpdateDownloadUrl) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = SolarAmber,
-                    contentColor = ObsidianBg
-                ),
-                modifier = Modifier.testTag("app_update_now_button")
-            ) {
-                Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Update Now", fontWeight = FontWeight.Bold)
+            val isDownloading = downloadState is ApkDownloadState.Downloading
+            val isCompleted = downloadState is ApkDownloadState.Completed
+            val isFailed = downloadState is ApkDownloadState.Failed
+            if (isCompleted) {
+                TextButton(
+                    onClick = { onUpdateNow(appConfig.normalizedUpdateDownloadUrl) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("app_update_now_button")
+                ) {
+                    Text("Re-download", color = TacticalCyan, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Button(
+                    onClick = { onUpdateNow(appConfig.normalizedUpdateDownloadUrl) },
+                    enabled = !isDownloading,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SolarAmber,
+                        contentColor = ObsidianBg,
+                        disabledContainerColor = SolarAmber.copy(alpha = 0.45f),
+                        disabledContentColor = ObsidianBg
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("app_update_now_button")
+                ) {
+                    if (isDownloading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = ObsidianBg
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (downloadState.progressPercent > 0) "${downloadState.progressPercent}%" else "Downloading...",
+                            fontWeight = FontWeight.Bold
+                        )
+                    } else {
+                        Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isFailed) "Retry" else "Update Now", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         },
         dismissButton = {
@@ -351,7 +444,9 @@ fun UserAppUpdateCard(
     isChecking: Boolean,
     onUpdateNow: (String) -> Unit,
     onCheckForUpdate: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    downloadState: ApkDownloadState = ApkDownloadState.Idle,
+    onOpenInstaller: () -> Unit = {}
 ) {
     val updateAvailable = appConfig.isUpdateAvailableFor(currentVersionCode, currentVersionName)
     val accent = when {
@@ -460,15 +555,27 @@ fun UserAppUpdateCard(
                 )
             }
 
+            UpdateDownloadProgressSection(
+                downloadState = downloadState,
+                onOpenInstaller = onOpenInstaller
+            )
+
+            val isDownloading = downloadState is ApkDownloadState.Downloading
+            val isFailed = downloadState is ApkDownloadState.Failed
+            val isCompleted = downloadState is ApkDownloadState.Completed
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = { onUpdateNow(targetUrl) },
+                    enabled = !isDownloading,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (updateAvailable) SolarAmber else EmeraldWin,
-                        contentColor = ObsidianBg
+                        contentColor = ObsidianBg,
+                        disabledContainerColor = SolarAmber.copy(alpha = 0.45f),
+                        disabledContentColor = ObsidianBg
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -476,13 +583,32 @@ fun UserAppUpdateCard(
                         .heightIn(min = 48.dp)
                         .testTag("user_panel_update_now_button")
                 ) {
-                    Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (updateAvailable) "Update Now" else "Download APK",
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
+                    if (isDownloading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = ObsidianBg
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (downloadState.progressPercent > 0) "Downloading ${downloadState.progressPercent}%" else "Starting...",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    } else {
+                        Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            when {
+                                isFailed -> "Retry Download"
+                                isCompleted -> "Download Again"
+                                updateAvailable -> "Update Now"
+                                else -> "Download APK"
+                            },
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
                 }
 
                 OutlinedButton(
@@ -572,3 +698,187 @@ fun UpdateAlertBanner(
         }
     }
 }
+
+@Composable
+fun UpdateDownloadProgressSection(
+    downloadState: ApkDownloadState,
+    onOpenInstaller: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    when (downloadState) {
+        is ApkDownloadState.Idle -> Unit
+
+        is ApkDownloadState.Downloading -> {
+            Surface(
+                color = CarbonSurface,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.65f)),
+                modifier = modifier
+                    .fillMaxWidth()
+                    .testTag("update_download_progress")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Downloading v${downloadState.versionName}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TacticalCyan,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (downloadState.totalBytes > 0L) "${downloadState.progressPercent}%" else "...",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = SolarAmber,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (downloadState.totalBytes > 0L) {
+                        LinearProgressIndicator(
+                            progress = { (downloadState.progressPercent / 100f).coerceIn(0f, 1f) },
+                            color = SolarAmber,
+                            trackColor = BorderSteel,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            color = SolarAmber,
+                            trackColor = BorderSteel,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                        )
+                    }
+
+                    val sizeLabel = if (downloadState.totalBytes > 0L) {
+                        "${ApkDownloadHelper.formatMegabytes(downloadState.downloadedBytes)} / ${ApkDownloadHelper.formatMegabytes(downloadState.totalBytes)}"
+                    } else if (downloadState.downloadedBytes > 0L) {
+                        "${ApkDownloadHelper.formatMegabytes(downloadState.downloadedBytes)} downloaded"
+                    } else {
+                        "Connecting to update server..."
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = sizeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "In-app download",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        is ApkDownloadState.Completed -> {
+            Surface(
+                color = CarbonSurface,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.75f)),
+                modifier = modifier
+                    .fillMaxWidth()
+                    .testTag("update_download_completed")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Download complete",
+                            tint = EmeraldWin,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "Download Complete — Ready to Install!",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EmeraldWin,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "Tap Open Installer below (or tap the notification above) and press Update. Keep your app installed to save all data.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                    Button(
+                        onClick = onOpenInstaller,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldWin,
+                            contentColor = ObsidianBg
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("open_downloaded_apk_button")
+                    ) {
+                        Icon(Icons.Default.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Open Installer / Downloads", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+        }
+
+        is ApkDownloadState.Failed -> {
+            Surface(
+                color = CarbonSurface,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, CrimsonFire.copy(alpha = 0.65f)),
+                modifier = modifier
+                    .fillMaxWidth()
+                    .testTag("update_download_failed")
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = "Download failed",
+                        tint = CrimsonFire,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Download Failed",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = CrimsonFire,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = downloadState.message,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

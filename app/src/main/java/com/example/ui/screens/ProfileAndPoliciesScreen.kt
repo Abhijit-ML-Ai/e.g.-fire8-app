@@ -73,6 +73,7 @@ import com.example.ui.theme.TacticalCyan
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.ApkDownloadState
 
 private data class PolicyItem(val title: String, val body: String)
 
@@ -90,7 +91,9 @@ fun ProfileAndPoliciesScreen(
     onSubmitDispute: (DisputeCategory, String, String, String, String, String) -> Unit = { _, _, _, _, _, _ -> },
     onUpdateNow: (String) -> Unit = {},
     onCheckForUpdate: () -> Unit = {},
-    onShowMessage: (String) -> Unit = {}
+    onShowMessage: (String) -> Unit = {},
+    downloadState: ApkDownloadState = ApkDownloadState.Idle,
+    onOpenInstaller: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -240,7 +243,9 @@ fun ProfileAndPoliciesScreen(
                 currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
                 isChecking = isCheckingUpdate,
                 onUpdateNow = onUpdateNow,
-                onCheckForUpdate = onCheckForUpdate
+                onCheckForUpdate = onCheckForUpdate,
+                downloadState = downloadState,
+                onOpenInstaller = onOpenInstaller
             )
         }
 

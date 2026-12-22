@@ -613,7 +613,7 @@ class ArenaRepository(
         if (cleanProof.isBlank()) {
             return Result.failure(IllegalArgumentException("Payment proof screenshot is required for deposit."))
         }
-        if (cleanProof.length > 350_000) {
+        if (cleanProof.length > 720_000) {
             return Result.failure(IllegalArgumentException("Payment proof image is too large. Please choose a smaller screenshot."))
         }
         val path = "transactions"
@@ -1378,10 +1378,10 @@ class ArenaRepository(
     ): Result<MatchOutcomeSubmission> {
         val cleanVictory = victoryScreenshotBase64.trim()
         val cleanHistory = historyScreenshotBase64.trim()
-        if (cleanVictory.isEmpty() || cleanVictory.length > 350_000) {
+        if (cleanVictory.isEmpty() || cleanVictory.length > 460_000) {
             return Result.failure(IllegalArgumentException("Please upload Proof 1 (In-Game Victory Scoreboard)."))
         }
-        if (cleanHistory.isEmpty() || cleanHistory.length > 350_000) {
+        if (cleanHistory.isEmpty() || cleanHistory.length > 460_000) {
             return Result.failure(IllegalArgumentException("Please upload Proof 2 (Game History BOOYAH! Screen)."))
         }
         val cleanNote = note.trim().take(200)

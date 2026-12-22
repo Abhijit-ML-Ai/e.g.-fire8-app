@@ -771,17 +771,17 @@ test("Staff can delete CANCELLED tournaments and players can upload winning scre
     })
   );
 
-  // Oversized screenshot (> 350KB) or altering settled/payout is rejected
+  // Oversized screenshot (> 460KB) or altering settled/payout is rejected
   await assertFails(
     alice.collection("tournaments").doc("tour_upcoming").collection("registrations").doc(ALICE_UID).update({
-      winningScreenshotBase64: "x".repeat(350001),
+      winningScreenshotBase64: "x".repeat(460001),
       screenshotSubmittedAt: pastDate(1000),
       updatedAt: pastDate(1000),
     })
   );
   await assertFails(
     alice.collection("tournaments").doc("tour_upcoming").collection("registrations").doc(ALICE_UID).update({
-      historyScreenshotBase64: "y".repeat(350001),
+      historyScreenshotBase64: "y".repeat(460001),
       screenshotSubmittedAt: pastDate(1000),
       updatedAt: pastDate(1000),
     })

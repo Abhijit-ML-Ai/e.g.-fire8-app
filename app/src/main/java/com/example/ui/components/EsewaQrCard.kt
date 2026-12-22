@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -56,53 +57,156 @@ fun decodeQrBase64(base64: String): ImageBitmap? {
     }
 }
 
+private const val MAX_QR_BASE64_CHARS = 340_000
+private const val MAX_DUAL_PROOF_BASE64_CHARS = 450_000
+private const val MAX_SINGLE_PROOF_BASE64_CHARS = 700_000
+
+private fun preferredLossyFormat(): Bitmap.CompressFormat =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        Bitmap.CompressFormat.WEBP_LOSSY
+    } else {
+        @Suppress("DEPRECATION")
+        Bitmap.CompressFormat.WEBP
+    }
+
+private fun decodeSampledBitmap(context: Context, uri: Uri, maxDecodeDim: Int = 1920): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, bounds)
+    } ?: return null
+
+    val srcW = bounds.outWidth
+    val srcH = bounds.outHeight
+    if (srcW <= 0 || srcH <= 0) return null
+
+    var sampleSize = 1
+    while ((srcW / sampleSize) > maxDecodeDim * 2 || (srcH / sampleSize) > maxDecodeDim * 2) {
+        sampleSize *= 2
+    }
+
+    val decodeOpts = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    return context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, decodeOpts)
+    }
+}
+
+private fun encodeBitmapWithLadder(
+    raw: Bitmap,
+    maxBase64Chars: Int,
+    ladder: List<Pair<Int, Int>>,
+    preferWebP: Boolean = true
+): String? {
+    try {
+        val format = if (preferWebP) preferredLossyFormat() else Bitmap.CompressFormat.JPEG
+        for ((maxDim, quality) in ladder) {
+            val longest = max(raw.width, raw.height).coerceAtLeast(1)
+            val scale = minOf(1f, maxDim.toFloat() / longest.toFloat())
+            val targetW = (raw.width * scale).toInt().coerceAtLeast(1)
+            val targetH = (raw.height * scale).toInt().coerceAtLeast(1)
+            val scaled = if (scale < 1f) {
+                Bitmap.createScaledBitmap(raw, targetW, targetH, true)
+            } else {
+                raw
+            }
+            val out = ByteArrayOutputStream()
+            val ok = scaled.compress(format, quality, out)
+            val bytes = if (ok && out.size() > 0) {
+                out.toByteArray()
+            } else {
+                out.reset()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                out.toByteArray()
+            }
+            if (scaled !== raw) scaled.recycle()
+
+            if (bytes.isNotEmpty()) {
+                val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                if (encoded.length <= maxBase64Chars) return encoded
+            }
+        }
+        return null
+    } finally {
+        if (!raw.isRecycled) raw.recycle()
+    }
+}
+
+/**
+ * Sharp QR encoder (up to 800px WebP/JPEG, <= 340K Base64 chars) so eSewa QR codes scan cleanly.
+ */
 fun encodeUriToCompactQrBase64(context: Context, uri: Uri): String? {
     return try {
-        val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream)
-        } ?: return null
-
-        val maxDim = 420
-        val scale = minOf(1f, maxDim.toFloat() / max(raw.width, raw.height).toFloat())
-        val targetW = (raw.width * scale).toInt().coerceAtLeast(1)
-        val targetH = (raw.height * scale).toInt().coerceAtLeast(1)
-        val scaled = if (scale < 1f) Bitmap.createScaledBitmap(raw, targetW, targetH, true) else raw
-
-        val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
-        if (scaled !== raw) scaled.recycle()
-        raw.recycle()
-
-        val encoded = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-        if (encoded.length > 340_000) null else encoded
+        val raw = decodeSampledBitmap(context, uri, maxDecodeDim = 1280) ?: return null
+        encodeBitmapWithLadder(
+            raw = raw,
+            maxBase64Chars = MAX_QR_BASE64_CHARS,
+            ladder = listOf(
+                800 to 90,
+                800 to 82,
+                720 to 76,
+                640 to 70,
+                540 to 62
+            ),
+            preferWebP = true
+        )
     } catch (_: Exception) {
         null
     }
 }
 
+/**
+ * HD encoder for dual match screenshots (Victory + History proof stored together in one doc).
+ * Starts at 1440px HD WebP and steps down only as needed to stay <= 450K Base64 chars each
+ * (~900KB combined, safely within Firestore's 1 MiB document limit).
+ */
 fun encodeScreenshotUriToBase64(context: Context, uri: Uri): String? {
     return try {
-        val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream)
-        } ?: return null
+        val raw = decodeSampledBitmap(context, uri, maxDecodeDim = 1920) ?: return null
+        encodeBitmapWithLadder(
+            raw = raw,
+            maxBase64Chars = MAX_DUAL_PROOF_BASE64_CHARS,
+            ladder = listOf(
+                1440 to 86,
+                1280 to 82,
+                1280 to 74,
+                1152 to 68,
+                1080 to 64,
+                960 to 58,
+                840 to 52,
+                720 to 48
+            ),
+            preferWebP = true
+        )
+    } catch (_: Exception) {
+        null
+    }
+}
 
-        fun compressAt(maxDim: Int, quality: Int): String? {
-            val scale = minOf(1f, maxDim.toFloat() / max(raw.width, raw.height).toFloat())
-            val targetW = (raw.width * scale).toInt().coerceAtLeast(1)
-            val targetH = (raw.height * scale).toInt().coerceAtLeast(1)
-            val scaled = if (scale < 1f) Bitmap.createScaledBitmap(raw, targetW, targetH, true) else raw
-            val out = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
-            if (scaled !== raw) scaled.recycle()
-            val encoded = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-            return if (encoded.length <= 280_000) encoded else null
-        }
-
-        val result = compressAt(720, 74)
-            ?: compressAt(620, 58)
-            ?: compressAt(480, 50)
-        raw.recycle()
-        result
+/**
+ * Full-HD encoder for single-image proof documents (eSewa Deposit proofs & Dispute tickets).
+ * Starts at 1600px HD WebP and steps down cleanly to stay <= 700K Base64 chars so text, IDs,
+ * and transaction numbers remain crystal clear when zoomed in by Staff/Admin.
+ */
+fun encodeSingleProofHdBase64(context: Context, uri: Uri): String? {
+    return try {
+        val raw = decodeSampledBitmap(context, uri, maxDecodeDim = 2048) ?: return null
+        encodeBitmapWithLadder(
+            raw = raw,
+            maxBase64Chars = MAX_SINGLE_PROOF_BASE64_CHARS,
+            ladder = listOf(
+                1600 to 88,
+                1440 to 84,
+                1280 to 80,
+                1280 to 72,
+                1080 to 68,
+                960 to 62,
+                840 to 56,
+                720 to 52
+            ),
+            preferWebP = true
+        )
     } catch (_: Exception) {
         null
     }

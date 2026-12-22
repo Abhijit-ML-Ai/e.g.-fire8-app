@@ -1137,6 +1137,56 @@ class ArenaCrashRegressionTest {
         org.junit.Assert.assertTrue(com.example.ui.components.StartupPermissionsStore.isCompleted(context))
         org.junit.Assert.assertFalse(com.example.ui.components.StartupPermissionsStore.shouldShow(context))
     }
+
+    @Test
+    fun `MandatoryUpdateGateScreen renders live in-app download progress and installer action`() {
+        val cfg = AppConfig(
+            updateEnabled = true,
+            latestVersionCode = 6L,
+            latestVersionName = "1.5",
+            updateForceRequired = true,
+            updateDownloadUrl = AppConfig.OFFICIAL_APK_URL,
+            updateMessage = "Direct in-app updates and HD proof uploads."
+        )
+        var openedInstaller = false
+        val stateHolder = mutableStateOf<com.example.util.ApkDownloadState>(
+            com.example.util.ApkDownloadState.Downloading(
+                downloadId = 42L,
+                versionName = "1.5",
+                fileName = "Fire8-v1.5.apk",
+                progressPercent = 48,
+                downloadedBytes = 5L * 1024L * 1024L,
+                totalBytes = 10L * 1024L * 1024L
+            )
+        )
+        composeRule.setContent {
+            LigaArenaTheme {
+                com.example.ui.components.MandatoryUpdateGateScreen(
+                    appConfig = cfg,
+                    currentVersionName = "1.4",
+                    currentVersionCode = 5L,
+                    isChecking = false,
+                    onUpdateNow = {},
+                    onCheckAgain = {},
+                    downloadState = stateHolder.value,
+                    onOpenInstaller = { openedInstaller = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("update_download_progress", useUnmergedTree = true).assertExists()
+
+        stateHolder.value = com.example.util.ApkDownloadState.Completed(
+            downloadId = 42L,
+            versionName = "1.5",
+            fileName = "Fire8-v1.5.apk"
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("update_download_completed", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("open_downloaded_apk_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        org.junit.Assert.assertTrue(openedInstaller)
+    }
 }
 
 

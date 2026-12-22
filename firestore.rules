@@ -307,8 +307,8 @@ service cloud.firestore {
              data.totalPayout is int && data.totalPayout >= 0 && data.totalPayout <= 2000000 &&
              data.settled is bool &&
              (!('matchResultClaim' in data) || data.matchResultClaim in ['', 'WON', 'LOST']) &&
-             (!('winningScreenshotBase64' in data) || (data.winningScreenshotBase64 is string && data.winningScreenshotBase64.size() <= 350000)) &&
-             (!('historyScreenshotBase64' in data) || (data.historyScreenshotBase64 is string && data.historyScreenshotBase64.size() <= 350000)) &&
+             (!('winningScreenshotBase64' in data) || (data.winningScreenshotBase64 is string && data.winningScreenshotBase64.size() <= 460000)) &&
+             (!('historyScreenshotBase64' in data) || (data.historyScreenshotBase64 is string && data.historyScreenshotBase64.size() <= 460000)) &&
              (!('screenshotNote' in data) || (data.screenshotNote is string && data.screenshotNote.size() <= 200)) &&
              (!('screenshotSubmittedAt' in data) || (data.screenshotSubmittedAt is timestamp && data.screenshotSubmittedAt <= request.time)) &&
              data.joinedAt is timestamp && data.joinedAt <= request.time &&
@@ -332,8 +332,8 @@ service cloud.firestore {
              data.totalPayout is int && data.totalPayout >= 0 && data.totalPayout <= 2000000 &&
              data.settled is bool &&
              (!('matchResultClaim' in data) || data.matchResultClaim in ['', 'WON', 'LOST']) &&
-             (!('winningScreenshotBase64' in data) || (data.winningScreenshotBase64 is string && data.winningScreenshotBase64.size() <= 350000)) &&
-             (!('historyScreenshotBase64' in data) || (data.historyScreenshotBase64 is string && data.historyScreenshotBase64.size() <= 350000)) &&
+             (!('winningScreenshotBase64' in data) || (data.winningScreenshotBase64 is string && data.winningScreenshotBase64.size() <= 460000)) &&
+             (!('historyScreenshotBase64' in data) || (data.historyScreenshotBase64 is string && data.historyScreenshotBase64.size() <= 460000)) &&
              (!('screenshotNote' in data) || (data.screenshotNote is string && data.screenshotNote.size() <= 200)) &&
              (!('screenshotSubmittedAt' in data) || (data.screenshotSubmittedAt is timestamp && data.screenshotSubmittedAt <= request.time)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -351,7 +351,7 @@ service cloud.firestore {
              (!('esewaId' in data) || (data.esewaId is string && data.esewaId.size() <= 100)) &&
              (!('esewaName' in data) || (data.esewaName is string && data.esewaName.size() <= 80)) &&
              (!('utrNumber' in data) || (data.utrNumber is string && data.utrNumber.size() <= 60)) &&
-             (!('proofScreenshotBase64' in data) || (data.proofScreenshotBase64 is string && data.proofScreenshotBase64.size() <= 350000)) &&
+             (!('proofScreenshotBase64' in data) || (data.proofScreenshotBase64 is string && data.proofScreenshotBase64.size() <= 720000)) &&
              (!('tournamentId' in data) || (data.tournamentId is string && data.tournamentId.size() <= 128)) &&
              data.note is string && data.note.size() <= 300 &&
              (!('processedBy' in data) || (data.processedBy is string && data.processedBy.size() <= 128)) &&
@@ -1049,7 +1049,7 @@ service cloud.firestore {
              data.category in ['MATCH_RESULT', 'ROOM_ISSUE', 'WALLET_DEPOSIT', 'WITHDRAWAL', 'BAN_APPEAL', 'REFERRAL', 'OTHER'] &&
              data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 100 &&
              data.description is string && data.description.size() >= 5 && data.description.size() <= 1500 &&
-             data.proofScreenshotBase64 is string && data.proofScreenshotBase64.size() <= 350000 &&
+             data.proofScreenshotBase64 is string && data.proofScreenshotBase64.size() <= 720000 &&
              data.status in ['OPEN', 'IN_REVIEW', 'RESOLVED', 'REJECTED'] &&
              data.adminResponse is string && data.adminResponse.size() <= 1000 &&
              data.resolvedBy is string && data.resolvedBy.size() <= 128 &&

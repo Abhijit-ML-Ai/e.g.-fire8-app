@@ -74,7 +74,7 @@ import com.example.ui.components.StatusBadge
 import com.example.ui.components.ZoomableProofDialog
 import com.example.ui.components.ZoomableProofThumbnail
 import com.example.ui.components.decodeQrBase64
-import com.example.ui.components.encodeUriToCompactQrBase64
+import com.example.ui.components.encodeSingleProofHdBase64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -469,7 +469,7 @@ private fun DepositEsewaDialog(
         isEncodingProof = true
         scope.launch {
             val encoded = withContext(Dispatchers.IO) {
-                encodeUriToCompactQrBase64(context, uri)
+                encodeSingleProofHdBase64(context, uri)
             }
             isEncodingProof = false
             if (encoded != null) {

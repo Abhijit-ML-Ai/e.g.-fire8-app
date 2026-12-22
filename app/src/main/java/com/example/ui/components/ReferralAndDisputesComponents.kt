@@ -489,7 +489,7 @@ fun RaiseDisputeDialog(
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val encoded = withContext(Dispatchers.IO) { encodeUriToCompactQrBase64(context, uri) }
+            val encoded = withContext(Dispatchers.IO) { encodeSingleProofHdBase64(context, uri) }
             if (encoded != null) {
                 proofBase64 = encoded
                 localError = null

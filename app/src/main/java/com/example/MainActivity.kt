@@ -86,6 +86,7 @@ import com.example.data.model.UserRole
 import com.example.data.repository.ArenaExtraRepository
 import com.example.data.repository.ArenaRepository
 import com.example.util.ApkDownloadHelper
+import com.example.util.ApkDownloadState
 import com.example.util.LoginAgreementStore
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.CopyableCredentialRow
@@ -182,6 +183,32 @@ fun AppNavigation(
     var preLoginConfig by remember { mutableStateOf(AppConfig()) }
     var preLoginChecking by remember { mutableStateOf(false) }
     var preLoginRefreshTick by remember { mutableIntStateOf(0) }
+    val downloadState by ApkDownloadHelper.downloadState.collectAsStateWithLifecycle()
+    var lastAutoOpenedDownloadId by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(downloadState) {
+        val completed = downloadState as? ApkDownloadState.Completed ?: return@LaunchedEffect
+        if (lastAutoOpenedDownloadId != completed.downloadId) {
+            lastAutoOpenedDownloadId = completed.downloadId
+            Toast.makeText(
+                context,
+                "Fire8 v${completed.versionName} downloaded! Opening installer...",
+                Toast.LENGTH_LONG
+            ).show()
+            ApkDownloadHelper.openDownloadedUpdates(context)
+        }
+    }
+
+    val openDownloadedInstaller: () -> Unit = {
+        val opened = ApkDownloadHelper.openDownloadedUpdates(context)
+        if (!opened) {
+            Toast.makeText(
+                context,
+                "Open your Downloads folder and tap the Fire8 APK to update.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -265,15 +292,15 @@ fun AppNavigation(
                 currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
                 isChecking = preLoginChecking,
                 onUpdateNow = { rawUrl ->
-                    val enqueued = ApkDownloadHelper.downloadApkWithNotification(
+                    val enqueued = ApkDownloadHelper.startInAppDownload(
                         context = context,
                         rawUrl = rawUrl,
                         versionName = preLoginConfig.latestVersionName
                     )
                     val msg = if (enqueued) {
-                        "Downloading Fire8 v${preLoginConfig.latestVersionName} APK — check your notification bar."
+                        "Downloading Fire8 v${preLoginConfig.latestVersionName} inside the app..."
                     } else {
-                        "Opening Fire8 download link in browser..."
+                        "Opening external update link..."
                     }
                     Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                 },
@@ -292,7 +319,9 @@ fun AppNavigation(
                             preLoginChecking = false
                         }
                     }
-                }
+                },
+                downloadState = downloadState,
+                onOpenInstaller = openDownloadedInstaller
             )
         } else {
             OneTimeSystemPermissionRequester(enabled = !preLoginChecking)
@@ -311,7 +340,9 @@ fun AppNavigation(
                 currentUserEmail = email,
                 pendingOpenTournamentId = pendingOpenTournamentId,
                 onPendingTournamentConsumed = onPendingTournamentConsumed,
-                pendingOpenAdminAlertsSignal = pendingOpenAdminAlertsSignal
+                pendingOpenAdminAlertsSignal = pendingOpenAdminAlertsSignal,
+                downloadState = downloadState,
+                onOpenInstaller = openDownloadedInstaller
             )
         }
     }
@@ -323,7 +354,9 @@ private fun ArenaShell(
     currentUserEmail: String,
     pendingOpenTournamentId: String? = null,
     onPendingTournamentConsumed: () -> Unit = {},
-    pendingOpenAdminAlertsSignal: Int = 0
+    pendingOpenAdminAlertsSignal: Int = 0,
+    downloadState: ApkDownloadState = ApkDownloadState.Idle,
+    onOpenInstaller: () -> Unit = {}
 ) {
     val vm: ArenaViewModel = viewModel(
         key = currentUserId,
@@ -492,15 +525,15 @@ private fun ArenaShell(
         installedVersionName = BuildConfig.VERSION_NAME
     )
     val openUpdateUrl: (String) -> Unit = { rawUrl ->
-        val enqueued = ApkDownloadHelper.downloadApkWithNotification(
+        val enqueued = ApkDownloadHelper.startInAppDownload(
             context = context,
             rawUrl = rawUrl,
             versionName = appConfig.latestVersionName
         )
         if (enqueued) {
-            showToast("Downloading Fire8 v${appConfig.latestVersionName} APK — check your notification bar.")
+            showToast("Downloading Fire8 v${appConfig.latestVersionName} inside the app...")
         } else {
-            showToast("Opening Fire8 download link in browser...")
+            showToast("Opening external update link...")
         }
     }
 
@@ -567,7 +600,9 @@ private fun ArenaShell(
             currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
             isChecking = isCheckingUpdate,
             onUpdateNow = openUpdateUrl,
-            onCheckAgain = { vm.refreshAppConfig() }
+            onCheckAgain = { vm.refreshAppConfig() },
+            downloadState = downloadState,
+            onOpenInstaller = onOpenInstaller
         )
         return
     }
@@ -888,7 +923,9 @@ private fun ArenaShell(
                                     }
                                 }
                             },
-                            onShowMessage = showToast
+                            onShowMessage = showToast,
+                            downloadState = downloadState,
+                            onOpenInstaller = onOpenInstaller
                         )
                     }
                     }
@@ -1008,7 +1045,9 @@ private fun ArenaShell(
             onUpdateNow = openUpdateUrl,
             onDismiss = {
                 dismissedUpdateVersionCode = appConfig.latestVersionCode
-            }
+            },
+            downloadState = downloadState,
+            onOpenInstaller = onOpenInstaller
         )
     }
 }
