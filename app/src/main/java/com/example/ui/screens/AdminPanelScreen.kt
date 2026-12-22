@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AdminAlert
 import com.example.data.model.AppConfig
 import com.example.data.model.UserProfile
 import androidx.compose.foundation.Image
@@ -83,6 +84,8 @@ import androidx.compose.material3.Switch
 import com.example.BuildConfig
 import com.example.data.model.TournamentMode
 import com.example.data.model.TournamentStatus
+import com.example.ui.components.AdminSignedAgreementsContent
+import com.example.ui.components.AdminStaffAlertsContent
 import com.example.ui.components.DisputesReviewContent
 import com.example.ui.components.EmptyArenaBox
 import com.example.ui.components.EsewaQrCard
@@ -137,9 +140,19 @@ fun AdminPanelScreen(
     onApplyManualPenalty: (UserProfile, String, Long, Long, String) -> Unit = { _, _, _, _, _ -> },
     allDisputes: List<DisputeTicket> = emptyList(),
     onUpdateDispute: (DisputeTicket, DisputeStatus, String) -> Unit = { _, _, _ -> },
-    onDeleteDispute: (DisputeTicket) -> Unit = {}
+    onDeleteDispute: (DisputeTicket) -> Unit = {},
+    adminAlerts: List<AdminAlert> = emptyList(),
+    onMarkAdminAlertRead: (String) -> Unit = {},
+    onClearAdminAlerts: (List<String>) -> Unit = {},
+    openAlertsSignal: Int = 0,
+    onShowMessage: (String) -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    LaunchedEffect(openAlertsSignal) {
+        if (openAlertsSignal > 0) {
+            selectedTab = 8
+        }
+    }
     val allTournaments = (tournamentsState as? UiState.Success)?.data ?: emptyList()
     val openTicketCount = remember(allDisputes) {
         allDisputes.count { it.parsedStatus == DisputeStatus.OPEN || it.parsedStatus == DisputeStatus.IN_REVIEW }
@@ -150,6 +163,9 @@ fun AdminPanelScreen(
     val pendingWalletCount = remember(allTransactions) {
         allTransactions.count { it.parsedStatus == TransactionStatus.PENDING }
     }
+    val unreadAlertCount = remember(adminAlerts) {
+        adminAlerts.count { !it.readByAdmin }
+    }
 
     Column(
         modifier = Modifier
@@ -159,7 +175,7 @@ fun AdminPanelScreen(
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text("ADMIN CONSOLE", style = MaterialTheme.typography.headlineMedium, color = CrimsonFire)
             Text(
-                "Economics • Users & Staff • Wallet Queue • Disputes • Policies",
+                "Economics • Users • Wallet • Disputes • Agreements • Alerts",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
@@ -197,6 +213,18 @@ fun AdminPanelScreen(
                 onClick = { selectedTab = 6 },
                 text = { Text(if (appConfig.updateEnabled) "Update ON" else "Update") },
                 modifier = Modifier.testTag("admin_update_tab")
+            )
+            Tab(
+                selected = selectedTab == 7,
+                onClick = { selectedTab = 7 },
+                text = { Text("Agreements") },
+                modifier = Modifier.testTag("admin_agreements_tab")
+            )
+            Tab(
+                selected = selectedTab == 8,
+                onClick = { selectedTab = 8 },
+                text = { Text(if (unreadAlertCount > 0) "Alerts ($unreadAlertCount)" else "Alerts") },
+                modifier = Modifier.testTag("admin_alerts_tab")
             )
         }
 
@@ -251,6 +279,16 @@ fun AdminPanelScreen(
                 appConfig = appConfig,
                 isBusy = isBusy,
                 onSaveConfig = onSaveConfig
+            )
+            7 -> AdminSignedAgreementsContent(
+                allUsers = allUsers,
+                onShowMessage = onShowMessage
+            )
+            8 -> AdminStaffAlertsContent(
+                alerts = adminAlerts,
+                isBusy = isBusy,
+                onMarkRead = onMarkAdminAlertRead,
+                onClearAll = { onClearAdminAlerts(adminAlerts.map { it.id }) }
             )
         }
     }
@@ -1049,8 +1087,8 @@ private fun AppUpdateControlTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Force Update (Must Update First)", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                            Text("Blocks opening the app until updated. Only Admin can dismiss.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text("Compulsory Update (Always On)", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                            Text("Every newer published build forces users to update BEFORE login or entering the app. Only Admin can dismiss.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                         Switch(
                             checked = forceRequired,
@@ -1154,8 +1192,7 @@ private fun AppUpdateControlTab(
                         !updateEnabled -> "Update prompt is OFF. Turn ON Enable App Update Prompt to notify older devices."
                         cleanUrl.isBlank() || !urlLooksValid -> "Paste a valid APK download link before publishing."
                         !willTriggerCurrentBuild -> "Heads up: Latest Code ($parsedCode) / Version (${versionNameText.trim()}) is NOT newer than this phone (v$installedName / Code $installedCode). Users on Code $installedCode or newer won't be blocked — tap Next Build (+1) if you want to block them too."
-                        forceRequired -> "LIVE FORCE UPDATE: Every device below v${versionNameText.trim()} (Code $parsedCode) will be blocked on open until they update first."
-                        else -> "Optional update: Users below v${versionNameText.trim()} (Code $parsedCode) will see Update / Later."
+                        else -> "LIVE COMPULSORY UPDATE: Every device below v${versionNameText.trim()} (Code $parsedCode) is blocked before login & on open until they download and update first."
                     }
 
                     Surface(

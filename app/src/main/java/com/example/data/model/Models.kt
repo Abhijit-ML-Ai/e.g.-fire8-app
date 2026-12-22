@@ -183,8 +183,8 @@ data class AppConfig(
     val refundPolicy: String = DefaultPolicies.REFUND,
     val privacyPolicy: String = DefaultPolicies.PRIVACY,
     val updateEnabled: Boolean = false,
-    val latestVersionCode: Long = 3L,
-    val latestVersionName: String = "1.2",
+    val latestVersionCode: Long = 4L,
+    val latestVersionName: String = "1.3",
     val updateForceRequired: Boolean = true,
     val updateDownloadUrl: String = "",
     val updateMessage: String = "A new version of Fire8 is available with mandatory security updates, verification history tables, and improved update checks.",
@@ -608,5 +608,23 @@ data class ReferralCodeLookup(
     val code: String = "",
     val ownerUid: String = "",
     val ownerName: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AdminAlert(
+    @DocumentId val id: String = "",
+    val txId: String = "",
+    val action: String = "",
+    val txType: String = "",
+    val amount: Long = 0L,
+    val playerName: String = "",
+    val playerEmail: String = "",
+    val staffUid: String = "",
+    val staffName: String = "",
+    val staffEmail: String = "",
+    val note: String = "",
+    val readByAdmin: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null
 )

@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.AdminAlert
 import com.example.data.model.AppConfig
 import com.example.data.model.CompletedMatch
 import com.example.data.model.DisputeCategory
@@ -240,6 +241,20 @@ class ArenaViewModel(
         isAdminFlow
             .flatMapLatest { isAdmin ->
                 if (isAdmin) repository.observeStaffEmails() else flowOf(emptyList())
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val adminAlerts: StateFlow<List<AdminAlert>> =
+        isAdminFlow
+            .flatMapLatest { isAdmin ->
+                if (isAdmin) repository.observeAdminAlerts() else flowOf(emptyList())
             }
             .catch { error ->
                 val firestoreError = generateSequence(error) { it.cause }
@@ -807,6 +822,18 @@ class ArenaViewModel(
     fun rejectWithdrawal(tx: WalletTransaction, reason: String) {
         launchMutation("Withdrawal rejected & refunded to Winning Cash") {
             repository.rejectWithdrawal(tx, reason)
+        }
+    }
+
+    fun markAdminAlertRead(alertId: String) {
+        viewModelScope.launch {
+            repository.markAdminAlertRead(alertId)
+        }
+    }
+
+    fun clearAdminAlerts(alertIds: List<String>) {
+        launchMutation("Cleared staff action alerts") {
+            repository.clearAllAdminAlerts(alertIds)
         }
     }
 

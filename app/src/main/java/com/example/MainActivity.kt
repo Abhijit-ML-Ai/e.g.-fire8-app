@@ -57,6 +57,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,6 +79,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.model.AppConfig
 import com.example.data.model.Registration
 import com.example.data.model.Tournament
 import com.example.data.model.TournamentMode
@@ -86,6 +88,7 @@ import com.example.data.model.UiState
 import com.example.data.model.UserRole
 import com.example.data.repository.ArenaExtraRepository
 import com.example.data.repository.ArenaRepository
+import com.example.util.ApkDownloadHelper
 import com.example.util.LoginAgreementStore
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.CopyableCredentialRow
@@ -114,6 +117,11 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.tasks.await
+import android.widget.Toast
 
 private enum class ArenaTab(
     val route: String,
@@ -130,16 +138,21 @@ private enum class ArenaTab(
 
 class MainActivity : ComponentActivity() {
     private val pendingOpenTournamentId = mutableStateOf<String?>(null)
+    private val pendingOpenAdminAlertsSignal = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingOpenTournamentId.value = intent?.getStringExtra("open_tournament_id")
+        if (intent?.getBooleanExtra("open_admin_alerts", false) == true) {
+            pendingOpenAdminAlertsSignal.intValue += 1
+        }
         setContent {
             LigaArenaTheme {
                 AppNavigation(
                     pendingOpenTournamentId = pendingOpenTournamentId.value,
-                    onPendingTournamentConsumed = { pendingOpenTournamentId.value = null }
+                    onPendingTournamentConsumed = { pendingOpenTournamentId.value = null },
+                    pendingOpenAdminAlertsSignal = pendingOpenAdminAlertsSignal.intValue
                 )
             }
         }
@@ -151,6 +164,9 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra("open_tournament_id")?.let { id ->
             pendingOpenTournamentId.value = id
         }
+        if (intent.getBooleanExtra("open_admin_alerts", false)) {
+            pendingOpenAdminAlertsSignal.intValue += 1
+        }
     }
 }
 
@@ -158,9 +174,17 @@ class MainActivity : ComponentActivity() {
 fun AppNavigation(
     auth: FirebaseAuth = Firebase.auth,
     pendingOpenTournamentId: String? = null,
-    onPendingTournamentConsumed: () -> Unit = {}
+    onPendingTournamentConsumed: () -> Unit = {},
+    pendingOpenAdminAlertsSignal: Int = 0
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     var currentUser by remember { mutableStateOf(auth.currentUser) }
+    var preLoginConfig by remember { mutableStateOf(AppConfig()) }
+    var preLoginChecking by remember { mutableStateOf(false) }
+    var preLoginRefreshTick by remember { mutableIntStateOf(0) }
+
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             currentUser = firebaseAuth.currentUser
@@ -171,7 +195,110 @@ fun AppNavigation(
 
     val user = currentUser
     if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = auth.currentUser })
+        val db = remember(context) {
+            runCatching {
+                FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
+            }.getOrNull()
+        }
+
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    preLoginRefreshTick += 1
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
+        LaunchedEffect(db) {
+            val firestore = db ?: return@LaunchedEffect
+            firestore.collection("app_config").document("settings")
+                .snapshots()
+                .catch { /* keep default non-blocking config if offline */ }
+                .collect { snap ->
+                    snap.toObject(AppConfig::class.java)?.let { cfg ->
+                        preLoginConfig = cfg
+                    }
+                }
+        }
+
+        LaunchedEffect(db, preLoginRefreshTick) {
+            val firestore = db ?: return@LaunchedEffect
+            preLoginChecking = true
+            try {
+                val snap = runCatching {
+                    firestore.collection("app_config").document("settings").get(Source.SERVER).await()
+                }.getOrNull()
+                snap?.toObject(AppConfig::class.java)?.let { cfg ->
+                    preLoginConfig = cfg
+                }
+            } finally {
+                preLoginChecking = false
+            }
+        }
+
+        val preLoginUpdateAvailable = preLoginConfig.isUpdateAvailableFor(
+            installedVersionCode = BuildConfig.VERSION_CODE.toLong(),
+            installedVersionName = BuildConfig.VERSION_NAME
+        )
+
+        LaunchedEffect(preLoginUpdateAvailable, preLoginConfig.latestVersionCode, preLoginConfig.latestVersionName, preLoginConfig.updatedAt) {
+            if (!preLoginUpdateAvailable) return@LaunchedEffect
+            RoomNotificationHelper.ensureChannel(context)
+            val versionKey = "${preLoginConfig.latestVersionCode}_${preLoginConfig.latestVersionName}_${preLoginConfig.updatedAt?.seconds ?: 0L}"
+            if (RoomNotificationHelper.getAlertedUpdateVersionKey(context) != versionKey) {
+                RoomNotificationHelper.markUpdateAlerted(context, versionKey)
+                RoomNotificationHelper.showAppUpdateNotification(
+                    context = context,
+                    versionName = preLoginConfig.latestVersionName,
+                    versionCode = preLoginConfig.latestVersionCode,
+                    message = preLoginConfig.updateMessage,
+                    downloadUrl = preLoginConfig.normalizedUpdateDownloadUrl,
+                    isMandatory = true
+                )
+            }
+        }
+
+        if (preLoginUpdateAvailable) {
+            MandatoryUpdateGateScreen(
+                appConfig = preLoginConfig,
+                currentVersionName = BuildConfig.VERSION_NAME,
+                currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
+                isChecking = preLoginChecking,
+                onUpdateNow = { rawUrl ->
+                    val enqueued = ApkDownloadHelper.downloadApkWithNotification(
+                        context = context,
+                        rawUrl = rawUrl,
+                        versionName = preLoginConfig.latestVersionName
+                    )
+                    val msg = if (enqueued) {
+                        "Downloading Fire8 v${preLoginConfig.latestVersionName} APK — check your notification bar."
+                    } else {
+                        "Opening Fire8 download link in browser..."
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                },
+                onCheckAgain = {
+                    val firestore = db ?: return@MandatoryUpdateGateScreen
+                    scope.launch {
+                        preLoginChecking = true
+                        try {
+                            val snap = runCatching {
+                                firestore.collection("app_config").document("settings").get(Source.SERVER).await()
+                            }.getOrNull()
+                            snap?.toObject(AppConfig::class.java)?.let { cfg ->
+                                preLoginConfig = cfg
+                            }
+                        } finally {
+                            preLoginChecking = false
+                        }
+                    }
+                }
+            )
+        } else {
+            AuthScreen(onAuthSuccess = { currentUser = auth.currentUser })
+        }
     } else {
         val uid = user.uid
         val email = user.email?.trim()?.takeIf { it.isNotBlank() }
@@ -183,7 +310,8 @@ fun AppNavigation(
                 currentUserId = uid,
                 currentUserEmail = email,
                 pendingOpenTournamentId = pendingOpenTournamentId,
-                onPendingTournamentConsumed = onPendingTournamentConsumed
+                onPendingTournamentConsumed = onPendingTournamentConsumed,
+                pendingOpenAdminAlertsSignal = pendingOpenAdminAlertsSignal
             )
         }
     }
@@ -194,7 +322,8 @@ private fun ArenaShell(
     currentUserId: String,
     currentUserEmail: String,
     pendingOpenTournamentId: String? = null,
-    onPendingTournamentConsumed: () -> Unit = {}
+    onPendingTournamentConsumed: () -> Unit = {},
+    pendingOpenAdminAlertsSignal: Int = 0
 ) {
     val vm: ArenaViewModel = viewModel(
         key = currentUserId,
@@ -220,6 +349,7 @@ private fun ArenaShell(
     val userTransactionsState by vm.userTransactions.collectAsStateWithLifecycle()
     val allUsers by vm.allUsers.collectAsStateWithLifecycle()
     val staffEmails by vm.staffEmails.collectAsStateWithLifecycle()
+    val adminAlerts by vm.adminAlerts.collectAsStateWithLifecycle()
     val allTransactions by vm.allTransactions.collectAsStateWithLifecycle()
     val myReferrals by vm.myReferrals.collectAsStateWithLifecycle()
     val myDisputes by vm.myDisputes.collectAsStateWithLifecycle()
@@ -277,6 +407,17 @@ private fun ArenaShell(
                 signatureData = pending.signatureData,
                 onSynced = { LoginAgreementStore.markSynced(context) }
             )
+        } else if (!loadedProfile.agreementAccepted) {
+            val saved = LoginAgreementStore.getSavedAcceptance(context)
+            if (saved != null) {
+                vm.syncAgreementAcceptance(
+                    version = saved.version,
+                    signatureType = saved.signatureType,
+                    signatureName = saved.signatureName,
+                    signatureData = saved.signatureData,
+                    onSynced = { LoginAgreementStore.markSynced(context) }
+                )
+            }
         }
         if (loadedProfile.referralCode.isBlank()) {
             vm.ensureMyReferralCode(loadedProfile)
@@ -360,11 +501,46 @@ private fun ArenaShell(
         installedVersionName = BuildConfig.VERSION_NAME
     )
     val openUpdateUrl: (String) -> Unit = { rawUrl ->
-        try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl))
-            context.startActivity(intent)
-        } catch (_: Exception) {
-            showToast("Unable to open update link. Please check the URL.")
+        val enqueued = ApkDownloadHelper.downloadApkWithNotification(
+            context = context,
+            rawUrl = rawUrl,
+            versionName = appConfig.latestVersionName
+        )
+        if (enqueued) {
+            showToast("Downloading Fire8 v${appConfig.latestVersionName} APK — check your notification bar.")
+        } else {
+            showToast("Opening Fire8 download link in browser...")
+        }
+    }
+
+    LaunchedEffect(pendingOpenAdminAlertsSignal, role) {
+        if (pendingOpenAdminAlertsSignal > 0 && role == UserRole.ADMIN) {
+            currentTabName = ArenaTab.ADMIN.name
+        }
+    }
+
+    LaunchedEffect(adminAlerts, role) {
+        if (role != UserRole.ADMIN) return@LaunchedEffect
+        val alertedIds = RoomNotificationHelper.getAlertedAdminAlertIds(context)
+        val freshUnread = adminAlerts.filter { !it.readByAdmin && !alertedIds.contains(it.id) }
+        if (freshUnread.isNotEmpty()) {
+            freshUnread.forEach { alert ->
+                RoomNotificationHelper.markAdminAlertNotified(context, alert.id)
+                RoomNotificationHelper.showAdminStaffActionNotification(
+                    context = context,
+                    alertId = alert.id,
+                    action = alert.action,
+                    txType = alert.txType,
+                    amount = alert.amount,
+                    playerName = alert.playerName,
+                    staffName = alert.staffName,
+                    note = alert.note
+                )
+            }
+            val latest = freshUnread.first()
+            val verb = if (latest.action.equals("APPROVED", ignoreCase = true)) "approved" else "rejected"
+            val kind = if (latest.txType.equals("WITHDRAWAL", ignoreCase = true)) "withdrawal" else "deposit"
+            showToast("Admin Alert: ${latest.staffName.ifBlank { "Staff" }} $verb ₹${latest.amount} $kind for ${latest.playerName.ifBlank { "Player" }}.")
         }
     }
 
@@ -385,15 +561,15 @@ private fun ArenaShell(
                 versionCode = appConfig.latestVersionCode,
                 message = appConfig.updateMessage,
                 downloadUrl = appConfig.normalizedUpdateDownloadUrl,
-                isMandatory = appConfig.updateForceRequired
+                isMandatory = true
             )
-            if (!(appConfig.updateForceRequired && role != UserRole.ADMIN)) {
+            if (role == UserRole.ADMIN) {
                 showToast("New Fire8 update v${appConfig.latestVersionName} published! Tap Update Now.")
             }
         }
     }
 
-    if (updateAvailable && appConfig.updateForceRequired && role != UserRole.ADMIN) {
+    if (updateAvailable && role != UserRole.ADMIN) {
         MandatoryUpdateGateScreen(
             appConfig = appConfig,
             currentVersionName = BuildConfig.VERSION_NAME,
@@ -669,7 +845,12 @@ private fun ArenaShell(
                             onApplyManualPenalty = vm::applyManualPenalty,
                             allDisputes = allDisputes,
                             onUpdateDispute = vm::updateDisputeStatus,
-                            onDeleteDispute = vm::deleteDispute
+                            onDeleteDispute = vm::deleteDispute,
+                            adminAlerts = adminAlerts,
+                            onMarkAdminAlertRead = vm::markAdminAlertRead,
+                            onClearAdminAlerts = vm::clearAdminAlerts,
+                            openAlertsSignal = pendingOpenAdminAlertsSignal,
+                            onShowMessage = showToast
                         )
                         ArenaTab.PROFILE -> ProfileAndPoliciesScreen(
                             profile = profile,

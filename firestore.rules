@@ -537,9 +537,9 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidEmailDocId(emailId);
     }
 
-    // 3. Global App Config & Policies
+    // 3. Global App Config & Policies (get allowed pre-login so old devices hit compulsory update gate)
     match /app_config/{configId} {
-      allow get: if isSignedIn() && configId == 'settings';
+      allow get: if configId == 'settings';
       allow list: if false;
       allow create, update: if isAdmin() && configId == 'settings' && isValidAppConfig(incoming());
       allow delete: if false;
@@ -1057,6 +1057,43 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt;
       allow delete: if isAdmin();
+    }
+
+    // 10. Admin-only Staff Action Alerts (staff can create; ONLY Admin can read, mark read, or delete)
+    function isValidAdminAlert(data) {
+      return data.txId is string && data.txId.size() >= 1 && data.txId.size() <= 128 &&
+             data.action in ['APPROVED', 'REJECTED'] &&
+             data.txType in ['DEPOSIT', 'WITHDRAWAL'] &&
+             data.amount is int && data.amount >= 0 && data.amount <= 1000000 &&
+             data.playerName is string && data.playerName.size() <= 80 &&
+             data.playerEmail is string && data.playerEmail.size() <= 150 &&
+             data.staffUid is string && data.staffUid.size() >= 1 && data.staffUid.size() <= 128 &&
+             data.staffName is string && data.staffName.size() <= 80 &&
+             data.staffEmail is string && data.staffEmail.size() <= 150 &&
+             data.note is string && data.note.size() <= 300 &&
+             data.readByAdmin is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.keys().hasAll([
+               'txId', 'action', 'txType', 'amount', 'playerName', 'playerEmail',
+               'staffUid', 'staffName', 'staffEmail', 'note', 'readByAdmin', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'txId', 'action', 'txType', 'amount', 'playerName', 'playerEmail',
+               'staffUid', 'staffName', 'staffEmail', 'note', 'readByAdmin', 'createdAt'
+             ]);
+    }
+
+    match /admin_alerts/{alertId} {
+      allow get, list, delete: if isAdmin();
+      allow create: if isStaffOrAdmin() &&
+                       isValidId(alertId) &&
+                       isValidAdminAlert(incoming()) &&
+                       incoming().staffUid == request.auth.uid &&
+                       incoming().readByAdmin == false;
+      allow update: if isAdmin() &&
+                       isValidId(alertId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['readByAdmin']) &&
+                       incoming().readByAdmin is bool;
     }
   }
 }

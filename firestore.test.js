@@ -90,11 +90,13 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated user cannot read or write any collection", async () => {
+test("Unauthenticated user cannot read or write protected collections (except single app_config/settings get)", async () => {
   const unauth = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauth.collection("tournaments").get());
   await assertFails(unauth.collection("users").doc(ALICE_UID).get());
-  await assertFails(unauth.collection("app_config").doc("settings").get());
+  await assertSucceeds(unauth.collection("app_config").doc("settings").get());
+  await assertFails(unauth.collection("app_config").get());
+  await assertFails(unauth.collection("admin_alerts").get());
   await assertFails(
     unauth.collection("users").doc(ALICE_UID).set(makeUserPayload(ALICE_UID, "a@gmail.com"))
   );
@@ -415,6 +417,10 @@ test("AppConfig enforces admin-only writes and validates eSewa QR payload size",
   await assertFails(alice.collection("app_config").doc("settings").set(validConfig));
   await assertSucceeds(realAdmin.collection("app_config").doc("settings").set(validConfig));
   await assertSucceeds(alice.collection("app_config").doc("settings").get());
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  await assertSucceeds(unauth.collection("app_config").doc("settings").get());
+  await assertFails(unauth.collection("app_config").doc("settings").set(validConfig));
+  await assertFails(unauth.collection("app_config").get());
   await assertFails(
     realAdmin.collection("app_config").doc("settings").set({
       ...validConfig,
@@ -2416,4 +2422,59 @@ test("Agreement signature update, Referral code creation & atomic bonus redempti
   // Admin CAN delete dispute ticket
   const admin = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
   await assertSucceeds(admin.collection("disputes").doc("disp_1").delete());
+});
+
+test("Admin-only staff action alerts allow Staff create but block non-Admin reads, updates, and deletes", async () => {
+  const now = pastDate(1500);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("staff").doc(STAFF_UID).set({
+      userId: STAFF_UID,
+      email: "staff@gmail.com",
+      grantedBy: ADMIN_UID,
+      createdAt: now,
+    });
+  });
+
+  const alice = testEnv.authenticatedContext(ALICE_UID, { email: "alice@gmail.com", email_verified: true }).firestore();
+  const staff = testEnv.authenticatedContext(STAFF_UID, { email: "staff@gmail.com", email_verified: true }).firestore();
+  const admin = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+
+  const validAlert = {
+    txId: "tx_dep_99",
+    action: "APPROVED",
+    txType: "DEPOSIT",
+    amount: 500,
+    playerName: "FF_KING",
+    playerEmail: "alice@gmail.com",
+    staffUid: STAFF_UID,
+    staffName: "Mod One",
+    staffEmail: "staff@gmail.com",
+    note: "Verified eSewa proof",
+    readByAdmin: false,
+    createdAt: now,
+  };
+
+  // Regular player cannot create alerts
+  await assertFails(alice.collection("admin_alerts").doc("alert_bad").set({ ...validAlert, staffUid: ALICE_UID }));
+
+  // Staff cannot spoof another staffUid or pre-mark readByAdmin = true
+  await assertFails(staff.collection("admin_alerts").doc("alert_spoof").set({ ...validAlert, staffUid: ADMIN_UID }));
+  await assertFails(staff.collection("admin_alerts").doc("alert_read").set({ ...validAlert, readByAdmin: true }));
+
+  // Staff CAN create valid unread alert
+  await assertSucceeds(staff.collection("admin_alerts").doc("alert_1").set(validAlert));
+
+  // Regular player and Staff CANNOT read, list, update, or delete admin_alerts
+  await assertFails(alice.collection("admin_alerts").doc("alert_1").get());
+  await assertFails(alice.collection("admin_alerts").get());
+  await assertFails(staff.collection("admin_alerts").doc("alert_1").get());
+  await assertFails(staff.collection("admin_alerts").get());
+  await assertFails(staff.collection("admin_alerts").doc("alert_1").update({ readByAdmin: true }));
+  await assertFails(staff.collection("admin_alerts").doc("alert_1").delete());
+
+  // Admin CAN list, read, mark read, and delete
+  await assertSucceeds(admin.collection("admin_alerts").doc("alert_1").get());
+  await assertSucceeds(admin.collection("admin_alerts").get());
+  await assertSucceeds(admin.collection("admin_alerts").doc("alert_1").update({ readByAdmin: true }));
+  await assertSucceeds(admin.collection("admin_alerts").doc("alert_1").delete());
 });

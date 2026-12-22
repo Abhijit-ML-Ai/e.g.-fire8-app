@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.R
 import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
+import com.example.data.model.AdminAlert
 import com.example.data.model.AppConfig
 import com.example.data.model.CompletedMatch
 import com.example.data.model.DefaultPolicies
@@ -192,8 +193,8 @@ class ArenaRepository(
                 "refundPolicy" to DefaultPolicies.REFUND,
                 "privacyPolicy" to DefaultPolicies.PRIVACY,
                 "updateEnabled" to false,
-                "latestVersionCode" to 3L,
-                "latestVersionName" to "1.2",
+                "latestVersionCode" to 4L,
+                "latestVersionName" to "1.3",
                 "updateForceRequired" to true,
                 "updateDownloadUrl" to AppConfig.OFFICIAL_APK_URL,
                 "updatedBy" to uid,
@@ -2440,6 +2441,12 @@ class ArenaRepository(
                     )
                 )
             }.await()
+            emitStaffActionAdminAlert(
+                staffUid = staffUid,
+                tx = transaction,
+                action = "APPROVED",
+                note = "Deposit Approved by Staff"
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -2453,14 +2460,21 @@ class ArenaRepository(
         val path = "transactions/${transaction.id}"
         return try {
             val staffUid = requireUserId()
+            val cleanNote = reason.trim().ifBlank { "Invalid or unverified eSewa reference" }.take(300)
             db.collection("transactions").document(transaction.id).update(
                 mapOf(
                     "status" to "REJECTED",
                     "processedBy" to staffUid,
-                    "note" to reason.trim().ifBlank { "Invalid or unverified eSewa reference" }.take(300),
+                    "note" to cleanNote,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            emitStaffActionAdminAlert(
+                staffUid = staffUid,
+                tx = transaction,
+                action = "REJECTED",
+                note = cleanNote
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -2527,11 +2541,97 @@ class ArenaRepository(
                     )
                 )
             }.await()
+            emitStaffActionAdminAlert(
+                staffUid = staffUid,
+                tx = transaction,
+                action = "REJECTED",
+                note = reason.trim().ifBlank { "Withdrawal rejected; amount refunded" }.take(300)
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun emitStaffActionAdminAlert(
+        staffUid: String,
+        tx: WalletTransaction,
+        action: String,
+        note: String
+    ) {
+        val currentEmail = auth.currentUser?.email.orEmpty().trim()
+        // Notify ONLY Admin when a Staff member acts (do not spam Admin about their own clicks).
+        if (currentEmail.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)) return
+
+        runCatching {
+            val staffSnap = db.collection("users").document(staffUid).get().await()
+            val staffName = staffSnap.getString("inGameName")?.takeIf { it.isNotBlank() }
+                ?: staffSnap.getString("displayName")?.takeIf { it.isNotBlank() }
+                ?: currentEmail.ifBlank { "Staff" }
+            val staffEmail = staffSnap.getString("email")?.takeIf { it.isNotBlank() } ?: currentEmail
+            val alertDoc = db.collection("admin_alerts").document()
+            alertDoc.set(
+                mapOf(
+                    "txId" to tx.id.take(128),
+                    "action" to action.take(24),
+                    "txType" to tx.type.take(32),
+                    "amount" to tx.amount.coerceIn(0L, 1000000L),
+                    "playerName" to tx.inGameName.ifBlank { tx.userEmail }.take(80),
+                    "playerEmail" to tx.userEmail.take(150),
+                    "staffUid" to staffUid,
+                    "staffName" to staffName.take(80),
+                    "staffEmail" to staffEmail.take(150),
+                    "note" to note.take(300),
+                    "readByAdmin" to false,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }.onFailure { e ->
+            if (e is CancellationException) throw e
+            handleFirestoreError(e, OperationType.CREATE, "admin_alerts")
+        }
+    }
+
+    fun observeAdminAlerts(): Flow<List<AdminAlert>> =
+        db.collection("admin_alerts")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(100)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.toObjects(AdminAlert::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+
+    suspend fun markAdminAlertRead(alertId: String): Result<Unit> {
+        val path = "admin_alerts/$alertId"
+        return try {
+            db.collection("admin_alerts").document(alertId)
+                .update("readByAdmin", true)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun clearAllAdminAlerts(alertIds: List<String>): Result<Unit> {
+        return try {
+            if (alertIds.isEmpty()) return Result.success(Unit)
+            val batch = db.batch()
+            alertIds.take(400).forEach { id ->
+                batch.delete(db.collection("admin_alerts").document(id))
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "admin_alerts")
             Result.failure(e)
         }
     }

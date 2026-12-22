@@ -22,13 +22,17 @@ import com.example.R
 object RoomNotificationHelper {
     const val CHANNEL_ID = "room_credentials_alerts"
     const val UPDATE_CHANNEL_ID = "app_update_alerts"
+    const val ADMIN_CHANNEL_ID = "admin_staff_alerts"
     private const val CHANNEL_NAME = "Room ID & Password Alerts"
     private const val CHANNEL_DESC = "Alerts when your Free Fire custom Room ID, Password, and Slot # are ready."
     private const val UPDATE_CHANNEL_NAME = "App Update Alerts"
     private const val UPDATE_CHANNEL_DESC = "Alerts when a new Fire8 APK version is published to download."
+    private const val ADMIN_CHANNEL_NAME = "Admin Staff Alerts"
+    private const val ADMIN_CHANNEL_DESC = "Private Admin-only alerts when Staff approves or rejects a deposit or withdrawal."
     private const val PREFS_NAME = "fire8_room_alerts"
     private const val KEY_ALERTED_IDS = "alerted_tournament_ids"
     private const val KEY_ALERTED_UPDATE_VERSION = "alerted_update_version_key"
+    private const val KEY_ALERTED_ADMIN_IDS = "alerted_admin_alert_ids"
     private const val UPDATE_NOTIFICATION_ID = 90081
 
     fun ensureChannel(context: Context) {
@@ -56,6 +60,17 @@ object RoomNotificationHelper {
                     enableVibration(true)
                 }
                 manager.createNotificationChannel(updateChannel)
+            }
+            if (manager.getNotificationChannel(ADMIN_CHANNEL_ID) == null) {
+                val adminChannel = NotificationChannel(
+                    ADMIN_CHANNEL_ID,
+                    ADMIN_CHANNEL_NAME,
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = ADMIN_CHANNEL_DESC
+                    enableVibration(true)
+                }
+                manager.createNotificationChannel(adminChannel)
             }
         }
     }
@@ -88,6 +103,70 @@ object RoomNotificationHelper {
     fun markUpdateAlerted(context: Context, versionKey: String) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putString(KEY_ALERTED_UPDATE_VERSION, versionKey).apply()
+    }
+
+    fun getAlertedAdminAlertIds(context: Context): Set<String> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getStringSet(KEY_ALERTED_ADMIN_IDS, emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun markAdminAlertNotified(context: Context, alertId: String) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val current = prefs.getStringSet(KEY_ALERTED_ADMIN_IDS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        current.add(alertId)
+        val trimmed = if (current.size > 150) current.toList().takeLast(100).toSet() else current
+        prefs.edit().putStringSet(KEY_ALERTED_ADMIN_IDS, trimmed).apply()
+    }
+
+    fun showAdminStaffActionNotification(
+        context: Context,
+        alertId: String,
+        action: String,
+        txType: String,
+        amount: Long,
+        playerName: String,
+        staffName: String,
+        note: String
+    ) {
+        ensureChannel(context)
+        if (!hasNotificationPermission(context)) return
+
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("open_admin_alerts", true)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            alertId.hashCode(),
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val verb = when (action.uppercase()) {
+            "APPROVED" -> "approved"
+            "REJECTED" -> "rejected"
+            else -> "processed"
+        }
+        val typeLabel = if (txType.equals("WITHDRAWAL", ignoreCase = true)) "withdrawal" else "deposit"
+        val title = "Admin Alert: Staff $verb $typeLabel (₹$amount)"
+        val body = buildString {
+            append("${staffName.ifBlank { "Staff" }} $verb ₹$amount $typeLabel for ${playerName.ifBlank { "Player" }}.")
+            if (note.isNotBlank()) append(" Note: $note")
+        }
+
+        val notification = NotificationCompat.Builder(context, ADMIN_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_room)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(alertId.hashCode(), notification)
+        }
     }
 
     fun showAppUpdateNotification(
