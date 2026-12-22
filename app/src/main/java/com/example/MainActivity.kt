@@ -90,8 +90,7 @@ import com.example.util.LoginAgreementStore
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.CopyableCredentialRow
 import com.example.ui.components.MandatoryUpdateGateScreen
-import com.example.ui.components.StartupPermissionsScreen
-import com.example.ui.components.StartupPermissionsStore
+import com.example.ui.components.OneTimeSystemPermissionRequester
 import com.example.ui.components.UpdateAlertBanner
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.ArenaHomeScreen
@@ -183,9 +182,6 @@ fun AppNavigation(
     var preLoginConfig by remember { mutableStateOf(AppConfig()) }
     var preLoginChecking by remember { mutableStateOf(false) }
     var preLoginRefreshTick by remember { mutableIntStateOf(0) }
-    var permissionsStepDone by remember {
-        mutableStateOf(!StartupPermissionsStore.shouldShow(context))
-    }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -298,14 +294,12 @@ fun AppNavigation(
                     }
                 }
             )
-        } else if (!permissionsStepDone) {
-            StartupPermissionsScreen(onCompleted = { permissionsStepDone = true })
         } else {
+            OneTimeSystemPermissionRequester(enabled = !preLoginChecking)
             AuthScreen(onAuthSuccess = { currentUser = auth.currentUser })
         }
-    } else if (!permissionsStepDone) {
-        StartupPermissionsScreen(onCompleted = { permissionsStepDone = true })
     } else {
+        OneTimeSystemPermissionRequester(enabled = true)
         val uid = user.uid
         val email = user.email?.trim()?.takeIf { it.isNotBlank() }
             ?: user.providerData

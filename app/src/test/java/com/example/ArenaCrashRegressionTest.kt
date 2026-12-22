@@ -1124,25 +1124,15 @@ class ArenaCrashRegressionTest {
     }
 
     @Test
-    fun `StartupPermissionsScreen lists all four permissions and shows Allow action`() {
+    fun `StartupPermissionsStore tracks all four native OS permissions one time`() {
         val context = ensureTestFirebaseInitialized()
         context.getSharedPreferences("fire8_permissions_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        val perms = com.example.ui.components.StartupPermissionsStore.requiredPermissions()
+        org.junit.Assert.assertTrue(perms.contains(android.Manifest.permission.CAMERA))
+        org.junit.Assert.assertTrue(perms.contains(android.Manifest.permission.READ_CONTACTS))
+        org.junit.Assert.assertTrue(perms.contains(android.Manifest.permission.ACCESS_COARSE_LOCATION))
+        org.junit.Assert.assertTrue(perms.contains(android.Manifest.permission.POST_NOTIFICATIONS))
         org.junit.Assert.assertFalse(com.example.ui.components.StartupPermissionsStore.isCompleted(context))
-        composeRule.setContent {
-            LigaArenaTheme {
-                com.example.ui.components.StartupPermissionsScreen(
-                    onCompleted = {}
-                )
-            }
-        }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("startup_permissions_screen", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("startup_perm_row_notifications", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("startup_perm_row_camera", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("startup_perm_row_contacts", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("startup_perm_row_location", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("startup_permissions_allow_button", useUnmergedTree = true).assertExists()
-
         com.example.ui.components.StartupPermissionsStore.markCompleted(context)
         org.junit.Assert.assertTrue(com.example.ui.components.StartupPermissionsStore.isCompleted(context))
         org.junit.Assert.assertFalse(com.example.ui.components.StartupPermissionsStore.shouldShow(context))
