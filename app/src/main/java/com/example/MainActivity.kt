@@ -138,6 +138,7 @@ private enum class ArenaTab(
 class MainActivity : ComponentActivity() {
     private val pendingOpenTournamentId = mutableStateOf<String?>(null)
     private val pendingOpenAdminAlertsSignal = mutableIntStateOf(0)
+    private val pendingStartInAppUpdateSignal = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -146,12 +147,17 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra("open_admin_alerts", false) == true) {
             pendingOpenAdminAlertsSignal.intValue += 1
         }
+        if (intent?.getBooleanExtra("start_in_app_update", false) == true) {
+            pendingStartInAppUpdateSignal.intValue += 1
+        }
         setContent {
             LigaArenaTheme {
                 AppNavigation(
                     pendingOpenTournamentId = pendingOpenTournamentId.value,
                     onPendingTournamentConsumed = { pendingOpenTournamentId.value = null },
-                    pendingOpenAdminAlertsSignal = pendingOpenAdminAlertsSignal.intValue
+                    pendingOpenAdminAlertsSignal = pendingOpenAdminAlertsSignal.intValue,
+                    pendingStartInAppUpdateSignal = pendingStartInAppUpdateSignal.intValue,
+                    onPendingInAppUpdateConsumed = { pendingStartInAppUpdateSignal.intValue = 0 }
                 )
             }
         }
@@ -166,6 +172,9 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra("open_admin_alerts", false)) {
             pendingOpenAdminAlertsSignal.intValue += 1
         }
+        if (intent.getBooleanExtra("start_in_app_update", false)) {
+            pendingStartInAppUpdateSignal.intValue += 1
+        }
     }
 }
 
@@ -174,7 +183,9 @@ fun AppNavigation(
     auth: FirebaseAuth = Firebase.auth,
     pendingOpenTournamentId: String? = null,
     onPendingTournamentConsumed: () -> Unit = {},
-    pendingOpenAdminAlertsSignal: Int = 0
+    pendingOpenAdminAlertsSignal: Int = 0,
+    pendingStartInAppUpdateSignal: Int = 0,
+    onPendingInAppUpdateConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -268,6 +279,18 @@ fun AppNavigation(
             installedVersionName = BuildConfig.VERSION_NAME
         )
 
+        LaunchedEffect(pendingStartInAppUpdateSignal, preLoginUpdateAvailable) {
+            if (pendingStartInAppUpdateSignal > 0 && preLoginUpdateAvailable) {
+                onPendingInAppUpdateConsumed()
+                val targetUrl = preLoginConfig.normalizedUpdateDownloadUrl.ifBlank { AppConfig.OFFICIAL_APK_URL }
+                ApkDownloadHelper.startInAppDownload(
+                    context = context,
+                    rawUrl = targetUrl,
+                    versionName = preLoginConfig.latestVersionName
+                )
+            }
+        }
+
         LaunchedEffect(preLoginUpdateAvailable, preLoginConfig.latestVersionCode, preLoginConfig.latestVersionName, preLoginConfig.updatedAt) {
             if (!preLoginUpdateAvailable) return@LaunchedEffect
             RoomNotificationHelper.ensureChannel(context)
@@ -342,7 +365,9 @@ fun AppNavigation(
                 onPendingTournamentConsumed = onPendingTournamentConsumed,
                 pendingOpenAdminAlertsSignal = pendingOpenAdminAlertsSignal,
                 downloadState = downloadState,
-                onOpenInstaller = openDownloadedInstaller
+                onOpenInstaller = openDownloadedInstaller,
+                pendingStartInAppUpdateSignal = pendingStartInAppUpdateSignal,
+                onPendingInAppUpdateConsumed = onPendingInAppUpdateConsumed
             )
         }
     }
@@ -356,7 +381,9 @@ private fun ArenaShell(
     onPendingTournamentConsumed: () -> Unit = {},
     pendingOpenAdminAlertsSignal: Int = 0,
     downloadState: ApkDownloadState = ApkDownloadState.Idle,
-    onOpenInstaller: () -> Unit = {}
+    onOpenInstaller: () -> Unit = {},
+    pendingStartInAppUpdateSignal: Int = 0,
+    onPendingInAppUpdateConsumed: () -> Unit = {}
 ) {
     val vm: ArenaViewModel = viewModel(
         key = currentUserId,
@@ -534,6 +561,14 @@ private fun ArenaShell(
             showToast("Downloading Fire8 v${appConfig.latestVersionName} inside the app...")
         } else {
             showToast("Opening external update link...")
+        }
+    }
+
+    LaunchedEffect(pendingStartInAppUpdateSignal, updateAvailable) {
+        if (pendingStartInAppUpdateSignal > 0 && updateAvailable) {
+            onPendingInAppUpdateConsumed()
+            val targetUrl = appConfig.normalizedUpdateDownloadUrl.ifBlank { AppConfig.OFFICIAL_APK_URL }
+            openUpdateUrl(targetUrl)
         }
     }
 

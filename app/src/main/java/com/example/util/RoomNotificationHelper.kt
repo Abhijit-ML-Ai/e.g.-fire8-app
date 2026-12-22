@@ -213,19 +213,20 @@ object RoomNotificationHelper {
         if (normalizedUrl.startsWith("https://", ignoreCase = true) ||
             normalizedUrl.startsWith("http://", ignoreCase = true)
         ) {
-            val downloadIntent = Intent(Intent.ACTION_VIEW, Uri.parse(normalizedUrl)).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            val startInAppUpdateIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("start_in_app_update", true)
             }
-            val downloadPendingIntent = PendingIntent.getActivity(
+            val startInAppUpdatePendingIntent = PendingIntent.getActivity(
                 context,
                 UPDATE_NOTIFICATION_ID + 1,
-                downloadIntent,
+                startInAppUpdateIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             builder.addAction(
                 R.drawable.ic_notification_room,
                 "Update Now",
-                downloadPendingIntent
+                startInAppUpdatePendingIntent
             )
         }
 

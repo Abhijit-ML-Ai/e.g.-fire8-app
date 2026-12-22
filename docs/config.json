@@ -1,16 +1,16 @@
 {
   "appName": "Fire8",
-  "versionName": "1.4",
-  "versionCode": 5,
+  "versionName": "1.5",
+  "versionCode": 6,
   "apkUrl": "https://github.com/Abhijit-ML-Ai/e.g.-fire8-app/releases/download/latest/Fire8.apk",
   "updatedAt": "2026-12-22",
   "minAndroid": "Android 7.0+",
   "packageId": "com.aistudio.ligaarena.k7m2px",
   "supportEmail": "abhijeetgaming804@gmail.com",
   "releaseNotes": [
-    "Fixed Staff & Admin panel Firestore permission limits so all user, match, wallet, and ban controls work reliably",
-    "Added visible sync error diagnostics in Staff & Admin panels instead of silently blank lists",
-    "Moved app permissions out of Profile into a compulsory one-time startup screen (Notifications, Camera, Contacts, Approximate Location)",
-    "Improved bottom navigation label fitting on compact phones"
+    "Added direct in-app APK updater with live download progress bar and one-tap installer handoff (no Chrome needed)",
+    "Upgraded deposit, dispute, and match proof screenshots to crisp HD WebP quality (up to 1600px) with sharper 800px QR codes",
+    "Switched startup permissions to native Android one-time popups (Notifications, Camera, Contacts, Approximate Location)",
+    "Fixed Staff & Admin panel Firestore permission limits and added live sync error alerts"
   ]
 }

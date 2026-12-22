@@ -183,11 +183,11 @@ data class AppConfig(
     val refundPolicy: String = DefaultPolicies.REFUND,
     val privacyPolicy: String = DefaultPolicies.PRIVACY,
     val updateEnabled: Boolean = false,
-    val latestVersionCode: Long = 4L,
-    val latestVersionName: String = "1.3",
+    val latestVersionCode: Long = 6L,
+    val latestVersionName: String = "1.5",
     val updateForceRequired: Boolean = true,
     val updateDownloadUrl: String = "",
-    val updateMessage: String = "A new version of Fire8 is available with mandatory security updates, verification history tables, and improved update checks.",
+    val updateMessage: String = "In-app APK updates with live progress, HD proof screenshot uploads, native startup permissions, and Staff/Admin panel fixes.",
     val updatedBy: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
