@@ -54,6 +54,7 @@ import com.example.data.model.Registration
 import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
 import com.example.data.repository.ArenaRepository
+import com.example.ui.components.NotificationReminderCard
 import com.example.ui.components.PrivateSupportCard
 import com.example.ui.components.EditIdentityDialog
 import com.example.ui.components.RaiseDisputeDialog
@@ -242,6 +243,11 @@ fun ProfileAndPoliciesScreen(
                     onOpenPrivateTicket = { showRaiseDispute = true },
                     onShowMessage = onShowMessage
                 )
+            }
+
+            // Loud Background Notifications & Match Reminders
+            item {
+                NotificationReminderCard(onShowMessage = onShowMessage)
             }
         }
 

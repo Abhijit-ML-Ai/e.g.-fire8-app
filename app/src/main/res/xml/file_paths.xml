@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="ai_proofs" path="ai_proofs/" />
+    <cache-path name="apk_updates" path="apk_updates/" />
+    <files-path name="internal_updates" path="apk_updates/" />
+    <external-files-path name="external_downloads" path="Download/" />
+    <external-path name="public_downloads" path="Download/" />
 </paths>

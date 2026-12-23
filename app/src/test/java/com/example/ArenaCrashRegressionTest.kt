@@ -1424,13 +1424,129 @@ class ArenaCrashRegressionTest {
         com.example.util.RoomNotificationHelper.ensureChannel(context)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         val roomChannel = manager.getNotificationChannel(com.example.util.RoomNotificationHelper.CHANNEL_ID)
+        val reminderChannel = manager.getNotificationChannel(com.example.util.RoomNotificationHelper.REMINDER_CHANNEL_ID)
         val updateChannel = manager.getNotificationChannel(com.example.util.RoomNotificationHelper.UPDATE_CHANNEL_ID)
         val adminChannel = manager.getNotificationChannel(com.example.util.RoomNotificationHelper.ADMIN_CHANNEL_ID)
         org.junit.Assert.assertNotNull(roomChannel)
+        org.junit.Assert.assertNotNull(reminderChannel)
         org.junit.Assert.assertNotNull(updateChannel)
         org.junit.Assert.assertNotNull(adminChannel)
         org.junit.Assert.assertEquals(android.app.NotificationManager.IMPORTANCE_HIGH, roomChannel.importance)
+        org.junit.Assert.assertEquals(android.app.NotificationManager.IMPORTANCE_HIGH, reminderChannel.importance)
         org.junit.Assert.assertTrue(roomChannel.shouldVibrate())
+        org.junit.Assert.assertTrue(reminderChannel.shouldVibrate())
+    }
+
+    @Test
+    fun `NepalTimeHelper parses schedule strings accurately`() {
+        // Fixed Nepal Time: 2026-12-23 18:00:00 NPT (UTC+5:45)
+        val cal = java.util.Calendar.getInstance(com.example.util.NepalTimeHelper.nepalTimeZone).apply {
+            set(2026, java.util.Calendar.DECEMBER, 23, 18, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val nowMs = cal.timeInMillis
+
+        val parsedToday = com.example.util.NepalTimeHelper.parseScheduleTimeMillis("Today, 8:30 PM NPT", nowMs)
+        org.junit.Assert.assertNotNull(parsedToday)
+        org.junit.Assert.assertEquals(150L * 60_000L, parsedToday!! - nowMs)
+
+        val parsedTomorrow = com.example.util.NepalTimeHelper.parseScheduleTimeMillis("Tomorrow, 6:00 PM NPT", nowMs)
+        org.junit.Assert.assertNotNull(parsedTomorrow)
+        org.junit.Assert.assertEquals(24L * 60L * 60_000L, parsedTomorrow!! - nowMs)
+
+        val parsedRel = com.example.util.NepalTimeHelper.parseScheduleTimeMillis("In 15 min", nowMs)
+        org.junit.Assert.assertNotNull(parsedRel)
+        org.junit.Assert.assertEquals(15L * 60_000L, parsedRel!! - nowMs)
+
+        org.junit.Assert.assertNull(com.example.util.NepalTimeHelper.parseScheduleTimeMillis("Starting Soon", nowMs))
+    }
+
+    @Test
+    fun `MatchReminderHelper stores cancels and computes lead triggers`() {
+        val context = ensureTestFirebaseInitialized()
+        val sampleTour = Tournament(
+            id = "rem_test_1",
+            title = "Bermuda Duo Night",
+            mode = "FULL_MAP",
+            teamType = "DUO",
+            scheduledTimeText = "In 30 min"
+        )
+        val created = com.example.util.MatchReminderHelper.setQuickReminder(context, sampleTour, slotNumber = 6L, minutesFromNow = 10)
+        org.junit.Assert.assertEquals("rem_test_1", created.tournamentId)
+        org.junit.Assert.assertTrue(com.example.util.MatchReminderHelper.hasReminder(context, "rem_test_1"))
+
+        com.example.util.MatchReminderHelper.cancelReminder(context, "rem_test_1")
+        org.junit.Assert.assertFalse(com.example.util.MatchReminderHelper.hasReminder(context, "rem_test_1"))
+
+        val nowMs = 1_700_000_000_000L
+        val trigger = com.example.util.MatchReminderHelper.computeTriggerMillis(nowMs + 20L * 60_000L, 10, nowMs)
+        org.junit.Assert.assertEquals(nowMs + 10L * 60_000L, trigger)
+    }
+
+    @Test
+    fun `NotificationReminderCard renders controls and custom notification layouts inflate`() {
+        val context = ensureTestFirebaseInitialized()
+        val inflater = android.view.LayoutInflater.from(context)
+        val collapsed = inflater.inflate(R.layout.notification_fire8_collapsed, null)
+        val expanded = inflater.inflate(R.layout.notification_fire8_expanded, null)
+        org.junit.Assert.assertNotNull(collapsed.findViewById<android.widget.TextView>(R.id.notif_badge))
+        org.junit.Assert.assertNotNull(expanded.findViewById<android.widget.TextView>(R.id.notif_exp_box1_value))
+
+        composeRule.setContent {
+            LigaArenaTheme {
+                com.example.ui.components.NotificationReminderCard(onShowMessage = {})
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("notification_reminder_card").assertExists()
+        composeRule.onNodeWithTag("auto_remind_switch").assertExists()
+        composeRule.onNodeWithTag("preview_notification_button").assertExists()
+        composeRule.onNodeWithTag("reminder_lead_15m").performClick()
+        org.junit.Assert.assertEquals(15, com.example.util.MatchReminderHelper.getDefaultLeadMinutes(context))
+    }
+
+    @Test
+    fun `ApkDownloadHelper validates APK header and UpdateDownloadProgressSection triggers installer`() {
+        val context = ensureTestFirebaseInitialized()
+        val fakeDir = java.io.File(context.cacheDir, "apk_test").apply { mkdirs() }
+        val corruptFile = java.io.File(fakeDir, "bad.apk")
+        corruptFile.writeBytes("<html>404</html>".toByteArray())
+        org.junit.Assert.assertFalse(com.example.util.ApkDownloadHelper.isValidApkFile(corruptFile))
+
+        val validFile = java.io.File(fakeDir, "good.apk")
+        val content = ByteArray(110_000)
+        content[0] = 0x50
+        content[1] = 0x4B
+        content[2] = 0x03
+        content[3] = 0x04
+        validFile.writeBytes(content)
+        org.junit.Assert.assertTrue(com.example.util.ApkDownloadHelper.isValidApkFile(validFile))
+
+        val pkgInfo = context.packageManager.getPackageInfo(
+            context.packageName,
+            android.content.pm.PackageManager.GET_PERMISSIONS
+        )
+        org.junit.Assert.assertTrue(
+            pkgInfo.requestedPermissions?.contains(android.Manifest.permission.REQUEST_INSTALL_PACKAGES) == true
+        )
+
+        var clicked = false
+        composeRule.setContent {
+            LigaArenaTheme {
+                com.example.ui.components.UpdateDownloadProgressSection(
+                    downloadState = com.example.util.ApkDownloadState.Completed(
+                        downloadId = 1L,
+                        versionName = "1.7",
+                        fileName = "Fire8-v1.7.apk",
+                        stagedFilePath = validFile.absolutePath
+                    ),
+                    onOpenInstaller = { clicked = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("open_downloaded_apk_button").performClick()
+        org.junit.Assert.assertTrue(clicked)
     }
 }
 

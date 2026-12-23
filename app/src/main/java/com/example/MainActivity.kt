@@ -87,6 +87,7 @@ import com.example.data.repository.ArenaExtraRepository
 import com.example.data.repository.ArenaRepository
 import com.example.util.ApkDownloadHelper
 import com.example.util.ApkDownloadState
+import com.example.util.ApkInstallResult
 import com.example.util.LoginAgreementStore
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.CopyableCredentialRow
@@ -111,6 +112,9 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.viewmodel.ArenaViewModel
+import com.example.util.BackgroundAlertJobService
+import com.example.util.BackgroundAlertMonitor
+import com.example.util.MatchReminderHelper
 import com.example.util.RoomNotificationHelper
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -143,6 +147,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        BackgroundAlertMonitor.start(applicationContext)
         pendingOpenTournamentId.value = intent?.getStringExtra("open_tournament_id")
         if (intent?.getBooleanExtra("open_admin_alerts", false) == true) {
             pendingOpenAdminAlertsSignal.intValue += 1
@@ -197,6 +202,63 @@ fun AppNavigation(
     val downloadState by ApkDownloadHelper.downloadState.collectAsStateWithLifecycle()
     var lastAutoOpenedDownloadId by remember { mutableStateOf<Long?>(null) }
 
+    val openDownloadedInstaller: () -> Unit = {
+        when (ApkDownloadHelper.installDownloadedUpdate(context)) {
+            ApkInstallResult.LAUNCHED_INSTALLER -> {
+                Toast.makeText(
+                    context,
+                    "Opening Fire8 update installer...",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            ApkInstallResult.NEEDS_UNKNOWN_SOURCE_PERMISSION -> {
+                Toast.makeText(
+                    context,
+                    "Turn on 'Allow from this source' for Fire8, then press Back to install automatically.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            ApkInstallResult.OPENED_DOWNLOADS_FALLBACK -> {
+                Toast.makeText(
+                    context,
+                    "Tap the Fire8 APK in Downloads to install the update.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            ApkInstallResult.INVALID_OR_CORRUPT_APK -> {
+                Toast.makeText(
+                    context,
+                    "Downloaded APK looks incomplete. Please tap Update Now to re-download.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            ApkInstallResult.FAILED -> {
+                Toast.makeText(
+                    context,
+                    "Could not open installer. Open your Downloads folder and tap Fire8 APK.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        ApkDownloadHelper.restoreLastCompletedIfAvailable(context)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME &&
+                ApkDownloadHelper.isPendingInstallAfterPermission(context) &&
+                ApkDownloadHelper.canInstallPackages(context)
+            ) {
+                openDownloadedInstaller()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(downloadState) {
         val completed = downloadState as? ApkDownloadState.Completed ?: return@LaunchedEffect
         if (lastAutoOpenedDownloadId != completed.downloadId) {
@@ -206,18 +268,7 @@ fun AppNavigation(
                 "Fire8 v${completed.versionName} downloaded! Opening installer...",
                 Toast.LENGTH_LONG
             ).show()
-            ApkDownloadHelper.openDownloadedUpdates(context)
-        }
-    }
-
-    val openDownloadedInstaller: () -> Unit = {
-        val opened = ApkDownloadHelper.openDownloadedUpdates(context)
-        if (!opened) {
-            Toast.makeText(
-                context,
-                "Open your Downloads folder and tap the Fire8 APK to update.",
-                Toast.LENGTH_LONG
-            ).show()
+            openDownloadedInstaller()
         }
     }
 
@@ -435,12 +486,16 @@ private fun ArenaShell(
     LaunchedEffect(Unit) {
         vm.refreshAppConfig()
         RoomNotificationHelper.ensureChannel(context)
+        BackgroundAlertMonitor.start(context)
+        BackgroundAlertJobService.schedulePeriodic(context)
     }
 
     DisposableEffect(lifecycleOwner, vm) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 vm.refreshAppConfig()
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                BackgroundAlertJobService.scheduleQuickCheck(context, 15_000L)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -501,6 +556,10 @@ private fun ArenaShell(
         val regs = (myRegistrationsState as? UiState.Success)?.data ?: return@LaunchedEffect
         val tours = (tournamentsState as? UiState.Success)?.data ?: return@LaunchedEffect
         val toursById = tours.associateBy { it.id }
+        regs.forEach { reg ->
+            val tour = toursById[reg.tournamentId] ?: return@forEach
+            MatchReminderHelper.autoScheduleForJoinedMatch(context, tour, reg)
+        }
         val newlyRevealed = regs.firstOrNull { reg ->
             val tour = toursById[reg.tournamentId]
             tour != null &&
@@ -512,16 +571,19 @@ private fun ArenaShell(
         if (newlyRevealed != null) {
             val tour = toursById[newlyRevealed.tournamentId] ?: return@LaunchedEffect
             alertedRoomIds.add(tour.id)
-            RoomNotificationHelper.markTournamentAlerted(context, tour.id)
+            if (!RoomNotificationHelper.getAlertedTournamentIds(context).contains(tour.id)) {
+                RoomNotificationHelper.markTournamentAlerted(context, tour.id)
+                RoomNotificationHelper.showRoomReadyNotification(
+                    context = context,
+                    tournamentId = tour.id,
+                    tournamentTitle = tour.title,
+                    slotNumber = newlyRevealed.slotNumber,
+                    isFullMap = tour.parsedMode == TournamentMode.FULL_MAP,
+                    teamType = tour.teamType
+                )
+            }
             vm.selectTournament(tour.id)
             roomReadyAlert = tour to newlyRevealed
-            RoomNotificationHelper.showRoomReadyNotification(
-                context = context,
-                tournamentId = tour.id,
-                tournamentTitle = tour.title,
-                slotNumber = newlyRevealed.slotNumber,
-                isFullMap = tour.parsedMode == TournamentMode.FULL_MAP
-            )
         }
     }
 
@@ -648,6 +710,11 @@ private fun ArenaShell(
 
     if (currentTab != ArenaTab.ARENA) {
         BackHandler { currentTabName = ArenaTab.ARENA.name }
+    } else {
+        BackHandler {
+            BackgroundAlertJobService.scheduleQuickCheck(context, 15_000L)
+            (context as? ComponentActivity)?.moveTaskToBack(true)
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.AlarmOn
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.GridView
@@ -47,15 +49,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.CompletedMatch
 import com.example.data.model.Registration
 import com.example.data.model.RoomCredentials
 import com.example.data.model.Tournament
 import com.example.data.model.TournamentMode
 import com.example.data.model.TournamentStatus
+import com.example.util.MatchReminderHelper
+import com.example.util.NepalTimeHelper
 import kotlinx.coroutines.delay
 import java.util.Locale
 import com.example.data.model.UiState
@@ -65,6 +71,7 @@ import com.example.ui.components.ConfirmMatchLossDialog
 import com.example.ui.components.CopyableCredentialRow
 import com.example.ui.components.CreatorRoomCredentialsDialog
 import com.example.ui.components.EmptyArenaBox
+import com.example.ui.components.MatchReminderPickerDialog
 import com.example.ui.components.FullMapSlotSheet
 import com.example.ui.components.ModeBadge
 import com.example.ui.components.StatusBadge
@@ -112,11 +119,17 @@ fun MyMatchesScreen(
             value = System.currentTimeMillis()
         }
     }
+    val context = LocalContext.current
+    val activeReminders by MatchReminderHelper.remindersFlow.collectAsStateWithLifecycle()
     var roomDialogReg by remember { mutableStateOf<Registration?>(null) }
     var slotSheetPair by remember { mutableStateOf<Pair<Tournament, Registration>?>(null) }
     var hostPublishTour by remember { mutableStateOf<Tournament?>(null) }
     var screenshotReg by remember { mutableStateOf<Registration?>(null) }
     var lossTargetPair by remember { mutableStateOf<Pair<Registration, Long>?>(null) }
+    var reminderTargetPair by remember { mutableStateOf<Pair<Tournament, Registration>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        MatchReminderHelper.getActiveReminders(context)
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -459,6 +472,38 @@ fun MyMatchesScreen(
                                         Spacer(Modifier.width(4.dp))
                                         Text("View Room ID & Password", style = MaterialTheme.typography.labelLarge)
                                     }
+                                    if (tour != null && tour.parsedStatus == TournamentStatus.UPCOMING) {
+                                        val matchReminder = activeReminders.firstOrNull { it.tournamentId == reg.tournamentId }
+                                        Button(
+                                            onClick = { reminderTargetPair = tour to reg },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (matchReminder != null) TacticalCyan.copy(alpha = 0.22f) else CarbonSurface,
+                                                contentColor = if (matchReminder != null) TacticalCyan else TextPrimary
+                                            ),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (matchReminder != null) TacticalCyan.copy(alpha = 0.7f) else BorderSteel
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("mymatch_remind_${reg.tournamentId}")
+                                        ) {
+                                            Icon(
+                                                imageVector = if (matchReminder != null) Icons.Default.AlarmOn else Icons.Default.Alarm,
+                                                contentDescription = "Match reminder",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = if (matchReminder != null) {
+                                                    "Reminder On • ${NepalTimeHelper.formatReminderClock(matchReminder.triggerAtMillis)}"
+                                                } else {
+                                                    "Set Loud Match Reminder"
+                                                },
+                                                style = MaterialTheme.typography.labelLarge
+                                            )
+                                        }
+                                    }
                                     if (reg.parsedMode == TournamentMode.FULL_MAP && tour != null) {
                                         Button(
                                             onClick = { slotSheetPair = tour to reg },
@@ -685,6 +730,15 @@ fun MyMatchesScreen(
                     Text("Close")
                 }
             }
+        )
+    }
+
+    reminderTargetPair?.let { (tour, reg) ->
+        MatchReminderPickerDialog(
+            tournament = tour,
+            slotNumber = reg.slotNumber,
+            onDismiss = { reminderTargetPair = null },
+            onShowMessage = onShowMessage
         )
     }
 }

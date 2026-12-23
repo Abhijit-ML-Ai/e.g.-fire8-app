@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.AlarmOn
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -42,6 +44,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,11 +63,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import java.util.Locale
 import com.example.R
@@ -85,11 +90,13 @@ import com.example.ui.components.EditIdentityDialog
 import com.example.ui.components.EmptyArenaBox
 import com.example.ui.components.FullMapSlotSheet
 import com.example.ui.components.ManageUserClashSquadDialog
+import com.example.ui.components.MatchReminderPickerDialog
 import com.example.ui.components.ModeBadge
 import com.example.ui.components.PlayerIdentityPill
 import com.example.ui.components.TournamentStatusBadge
 import com.example.ui.components.WinningScreenshotUploadDialog
 import com.example.ui.components.decodeQrBase64
+import com.example.util.MatchReminderHelper
 import com.example.util.NepalTimeHelper
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CarbonSurface
@@ -170,8 +177,14 @@ fun ArenaHomeScreen(
     var showCreateUserCs by remember { mutableStateOf(false) }
     var hostRoomTournament by remember { mutableStateOf<Tournament?>(null) }
     var manageCsTournament by remember { mutableStateOf<Tournament?>(null) }
+    val context = LocalContext.current
+    val activeReminders by MatchReminderHelper.remindersFlow.collectAsStateWithLifecycle()
+    var reminderTarget by remember { mutableStateOf<Pair<Tournament, Long>?>(null) }
     var screenshotTarget by remember { mutableStateOf<Pair<Tournament, Registration>?>(null) }
     var lossTargetTournament by remember { mutableStateOf<Tournament?>(null) }
+    LaunchedEffect(Unit) {
+        MatchReminderHelper.getActiveReminders(context)
+    }
 
     val myRegistrationsByTourId = remember(myRegistrationsState) {
         (myRegistrationsState as? UiState.Success)?.data?.associateBy { it.tournamentId } ?: emptyMap()
@@ -551,6 +564,10 @@ fun ArenaHomeScreen(
                                 } else {
                                     onJoinTournament(tournament, profile)
                                 }
+                            },
+                            hasReminder = activeReminders.any { it.tournamentId == tournament.id },
+                            onToggleReminder = {
+                                reminderTarget = tournament to (myReg?.slotNumber ?: 0L)
                             }
                         )
                     }
@@ -704,6 +721,15 @@ fun ArenaHomeScreen(
             }
         )
     }
+
+    reminderTarget?.let { (tour, slotNum) ->
+        MatchReminderPickerDialog(
+            tournament = tour,
+            slotNumber = slotNum,
+            onDismiss = { reminderTarget = null },
+            onShowMessage = onShowMessage
+        )
+    }
 }
 
 @Composable
@@ -720,7 +746,9 @@ private fun TournamentCard(
     onShareCredentials: () -> Unit,
     onCompleteMatch: () -> Unit,
     onLoseMatch: () -> Unit,
-    onQuickJoin: () -> Unit
+    onQuickJoin: () -> Unit,
+    hasReminder: Boolean = false,
+    onToggleReminder: () -> Unit = {}
 ) {
     val bannerRes = if (tournament.parsedMode == TournamentMode.FULL_MAP) {
         R.drawable.img_full_map_1797481325865
@@ -1062,6 +1090,28 @@ private fun TournamentCard(
                                 text = if (tournament.seatsLeft == 0L) "FULL" else "Join ₹${tournament.entryFee}",
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                    }
+                    if (tournament.parsedStatus == TournamentStatus.UPCOMING) {
+                        Surface(
+                            color = if (hasReminder) TacticalCyan.copy(alpha = 0.2f) else CarbonSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (hasReminder) TacticalCyan else BorderSteel
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            IconButton(
+                                onClick = onToggleReminder,
+                                modifier = Modifier.testTag("remind_button_${tournament.id}")
+                            ) {
+                                Icon(
+                                    imageVector = if (hasReminder) Icons.Default.AlarmOn else Icons.Default.Alarm,
+                                    contentDescription = if (hasReminder) "Reminder active" else "Set match reminder",
+                                    tint = if (hasReminder) TacticalCyan else TextSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
