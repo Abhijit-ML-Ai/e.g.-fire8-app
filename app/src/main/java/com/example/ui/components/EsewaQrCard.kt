@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.util.Base64
@@ -70,26 +71,94 @@ private fun preferredLossyFormat(): Bitmap.CompressFormat =
     }
 
 private fun decodeSampledBitmap(context: Context, uri: Uri, maxDecodeDim: Int = 1920): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { stream ->
-        BitmapFactory.decodeStream(stream, null, bounds)
-    } ?: return null
+    // Attempt 1: Classic BitmapFactory with safe two-pass inSampleSize.
+    // Note: BitmapFactory.decodeStream(..., bounds) ALWAYS returns null when inJustDecodeBounds = true,
+    // so only treat a null InputStream or non-positive outWidth/outHeight as failure.
+    val factoryResult = try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val streamOpened = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+            true
+        } ?: false
 
-    val srcW = bounds.outWidth
-    val srcH = bounds.outHeight
-    if (srcW <= 0 || srcH <= 0) return null
+        if (streamOpened && bounds.outWidth > 0 && bounds.outHeight > 0) {
+            var sampleSize = 1
+            while ((bounds.outWidth / sampleSize) > maxDecodeDim * 2 ||
+                (bounds.outHeight / sampleSize) > maxDecodeDim * 2
+            ) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+        } else {
+            null
+        }
+    } catch (_: Throwable) {
+        null
+    }
+    if (factoryResult != null) return factoryResult
 
-    var sampleSize = 1
-    while ((srcW / sampleSize) > maxDecodeDim * 2 || (srcH / sampleSize) > maxDecodeDim * 2) {
-        sampleSize *= 2
+    // Attempt 2: ImageDecoder on API 28+ (handles HEIC/HEIF, AVIF, EXIF rotation, and Photo Picker streams cleanly).
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val decoded = try {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            val bmp = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val w = info.size.width
+                val h = info.size.height
+                val longest = max(w, h)
+                if (longest > maxDecodeDim) {
+                    val scale = maxDecodeDim.toFloat() / longest.toFloat()
+                    decoder.setTargetSize(
+                        (w * scale).toInt().coerceAtLeast(1),
+                        (h * scale).toInt().coerceAtLeast(1)
+                    )
+                }
+            }
+            if (bmp.config == Bitmap.Config.HARDWARE) {
+                val copy = bmp.copy(Bitmap.Config.ARGB_8888, false)
+                bmp.recycle()
+                copy
+            } else {
+                bmp
+            }
+        } catch (_: Throwable) {
+            null
+        }
+        if (decoded != null) return decoded
     }
 
-    val decodeOpts = BitmapFactory.Options().apply {
-        inSampleSize = sampleSize
-        inPreferredConfig = Bitmap.Config.ARGB_8888
+    // Attempt 3: Single-pass direct stream decode (covers one-shot provider streams).
+    return try {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            BitmapFactory.decodeStream(stream, null, opts)
+        }
+    } catch (_: Throwable) {
+        null
     }
-    return context.contentResolver.openInputStream(uri)?.use { stream ->
-        BitmapFactory.decodeStream(stream, null, decodeOpts)
+}
+
+private fun compressBitmapToBytes(bitmap: Bitmap, format: Bitmap.CompressFormat, quality: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    val ok = try {
+        bitmap.compress(format, quality, out)
+    } catch (_: Throwable) {
+        false
+    }
+    if (ok && out.size() > 0) return out.toByteArray()
+
+    out.reset()
+    return try {
+        bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        out.toByteArray()
+    } catch (_: Throwable) {
+        ByteArray(0)
     }
 }
 
@@ -99,37 +168,46 @@ private fun encodeBitmapWithLadder(
     ladder: List<Pair<Int, Int>>,
     preferWebP: Boolean = true
 ): String? {
+    val working = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && raw.config == Bitmap.Config.HARDWARE) {
+            val copy = raw.copy(Bitmap.Config.ARGB_8888, false)
+            raw.recycle()
+            copy ?: return null
+        } else {
+            raw
+        }
+    } catch (_: Throwable) {
+        if (!raw.isRecycled) raw.recycle()
+        return null
+    }
+
     try {
         val format = if (preferWebP) preferredLossyFormat() else Bitmap.CompressFormat.JPEG
         for ((maxDim, quality) in ladder) {
-            val longest = max(raw.width, raw.height).coerceAtLeast(1)
+            val longest = max(working.width, working.height).coerceAtLeast(1)
             val scale = minOf(1f, maxDim.toFloat() / longest.toFloat())
-            val targetW = (raw.width * scale).toInt().coerceAtLeast(1)
-            val targetH = (raw.height * scale).toInt().coerceAtLeast(1)
+            val targetW = (working.width * scale).toInt().coerceAtLeast(1)
+            val targetH = (working.height * scale).toInt().coerceAtLeast(1)
             val scaled = if (scale < 1f) {
-                Bitmap.createScaledBitmap(raw, targetW, targetH, true)
+                Bitmap.createScaledBitmap(working, targetW, targetH, true)
             } else {
-                raw
+                working
             }
-            val out = ByteArrayOutputStream()
-            val ok = scaled.compress(format, quality, out)
-            val bytes = if (ok && out.size() > 0) {
-                out.toByteArray()
-            } else {
-                out.reset()
-                scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
-                out.toByteArray()
-            }
-            if (scaled !== raw) scaled.recycle()
-
-            if (bytes.isNotEmpty()) {
-                val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                if (encoded.length <= maxBase64Chars) return encoded
+            try {
+                val bytes = compressBitmapToBytes(scaled, format, quality)
+                if (bytes.isNotEmpty()) {
+                    val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    if (encoded.length <= maxBase64Chars) return encoded
+                }
+            } finally {
+                if (scaled !== working && !scaled.isRecycled) scaled.recycle()
             }
         }
         return null
+    } catch (_: Throwable) {
+        return null
     } finally {
-        if (!raw.isRecycled) raw.recycle()
+        if (!working.isRecycled) working.recycle()
     }
 }
 
@@ -147,11 +225,12 @@ fun encodeUriToCompactQrBase64(context: Context, uri: Uri): String? {
                 800 to 82,
                 720 to 76,
                 640 to 70,
-                540 to 62
+                540 to 62,
+                480 to 52
             ),
             preferWebP = true
         )
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         null
     }
 }
@@ -175,11 +254,13 @@ fun encodeScreenshotUriToBase64(context: Context, uri: Uri): String? {
                 1080 to 64,
                 960 to 58,
                 840 to 52,
-                720 to 48
+                720 to 48,
+                640 to 44,
+                540 to 40
             ),
             preferWebP = true
         )
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         null
     }
 }
@@ -203,11 +284,13 @@ fun encodeSingleProofHdBase64(context: Context, uri: Uri): String? {
                 1080 to 68,
                 960 to 62,
                 840 to 56,
-                720 to 52
+                720 to 52,
+                640 to 46,
+                540 to 40
             ),
             preferWebP = true
         )
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         null
     }
 }

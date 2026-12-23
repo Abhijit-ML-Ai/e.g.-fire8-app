@@ -1,16 +1,16 @@
 {
   "appName": "Fire8",
-  "versionName": "1.5",
-  "versionCode": 6,
+  "versionName": "1.6",
+  "versionCode": 7,
   "apkUrl": "https://github.com/Abhijit-ML-Ai/e.g.-fire8-app/releases/download/latest/Fire8.apk",
   "updatedAt": "2026-12-22",
   "minAndroid": "Android 7.0+",
   "packageId": "com.aistudio.ligaarena.k7m2px",
   "supportEmail": "abhijeetgaming804@gmail.com",
   "releaseNotes": [
-    "Added direct in-app APK updater with live download progress bar and one-tap installer handoff (no Chrome needed)",
-    "Upgraded deposit, dispute, and match proof screenshots to crisp HD WebP quality (up to 1600px) with sharper 800px QR codes",
-    "Switched startup permissions to native Android one-time popups (Notifications, Camera, Contacts, Approximate Location)",
-    "Fixed Staff & Admin panel Firestore permission limits and added live sync error alerts"
+    "Fixed payment proof, dispute proof, match victory proof, and eSewa QR screenshot uploads so HD images attach cleanly every time",
+    "Added ImageDecoder fallback and out-of-memory safety for high-resolution phone screenshots",
+    "Direct in-app APK updater with live download progress bar and one-tap installer handoff (no Chrome needed)",
+    "Native Android one-time startup permissions and Staff/Admin panel fixes"
   ]
 }

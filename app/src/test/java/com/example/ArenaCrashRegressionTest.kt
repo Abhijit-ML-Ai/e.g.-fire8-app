@@ -1187,6 +1187,45 @@ class ArenaCrashRegressionTest {
         composeRule.waitForIdle()
         org.junit.Assert.assertTrue(openedInstaller)
     }
+
+    @Test
+    fun `HD proof and QR encoders succeed on real 1080x2400 screenshot URI`() {
+        val context = ensureTestFirebaseInitialized()
+        val tempFile = java.io.File.createTempFile("fire8_test_proof_", ".png", context.cacheDir)
+        try {
+            val bmp = android.graphics.Bitmap.createBitmap(1080, 2400, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bmp)
+            canvas.drawColor(android.graphics.Color.rgb(18, 24, 34))
+            val paint = android.graphics.Paint().apply {
+                color = android.graphics.Color.rgb(255, 193, 7)
+                textSize = 48f
+            }
+            canvas.drawText("eSewa Payment Proof Rs 500", 80f, 300f, paint)
+            java.io.FileOutputStream(tempFile).use { out ->
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            }
+            bmp.recycle()
+
+            val uri = android.net.Uri.fromFile(tempFile)
+            val depositProof = com.example.ui.components.encodeSingleProofHdBase64(context, uri)
+            val matchProof = com.example.ui.components.encodeScreenshotUriToBase64(context, uri)
+            val qrEncoded = com.example.ui.components.encodeUriToCompactQrBase64(context, uri)
+
+            org.junit.Assert.assertNotNull("Deposit HD proof encoding returned null", depositProof)
+            org.junit.Assert.assertNotNull("Match HD proof encoding returned null", matchProof)
+            org.junit.Assert.assertNotNull("QR encoding returned null", qrEncoded)
+
+            org.junit.Assert.assertTrue(depositProof!!.length in 1..700_000)
+            org.junit.Assert.assertTrue(matchProof!!.length in 1..450_000)
+            org.junit.Assert.assertTrue(qrEncoded!!.length in 1..340_000)
+
+            org.junit.Assert.assertNotNull(com.example.ui.components.decodeQrBase64(depositProof))
+            org.junit.Assert.assertNotNull(com.example.ui.components.decodeQrBase64(matchProof))
+            org.junit.Assert.assertNotNull(com.example.ui.components.decodeQrBase64(qrEncoded))
+        } finally {
+            tempFile.delete()
+        }
+    }
 }
 
 
