@@ -171,7 +171,7 @@ class ArenaExtraRepository(
 
             val referrerName = codeSnap.getString("ownerName").orEmpty().take(32)
             val configSnap = db.collection("app_config").document("settings").get().await()
-            val bonusAmount = (configSnap.getLong("referralBonus") ?: 10L).coerceIn(0L, 1000L)
+            val bonusAmount = (configSnap.getLong("referralBonus") ?: 5L).coerceIn(0L, 1000L)
 
             val myUserRef = db.collection("users").document(uid)
             val referrerRef = db.collection("users").document(referrerUid)

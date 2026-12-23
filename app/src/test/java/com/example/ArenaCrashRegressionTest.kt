@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -1225,6 +1226,211 @@ class ArenaCrashRegressionTest {
         } finally {
             tempFile.delete()
         }
+    }
+
+    @Test
+    fun `DailyFinanceCalculator groups per-day deposits withdrawals profit and all-time totals`() {
+        val now = 1_766_500_000_000L
+        val oneDayMs = 86_400_000L
+        val txs = listOf(
+            com.example.data.model.WalletTransaction(
+                id = "d_today",
+                type = com.example.data.model.TransactionType.DEPOSIT.key,
+                status = com.example.data.model.TransactionStatus.APPROVED.key,
+                amount = 500L,
+                inGameName = "ALPHA",
+                createdAt = com.google.firebase.Timestamp(java.util.Date(now))
+            ),
+            com.example.data.model.WalletTransaction(
+                id = "w_today",
+                type = com.example.data.model.TransactionType.WITHDRAWAL.key,
+                status = com.example.data.model.TransactionStatus.APPROVED.key,
+                amount = 200L,
+                inGameName = "BRAVO",
+                createdAt = com.google.firebase.Timestamp(java.util.Date(now))
+            ),
+            com.example.data.model.WalletTransaction(
+                id = "d_yday",
+                type = com.example.data.model.TransactionType.DEPOSIT.key,
+                status = com.example.data.model.TransactionStatus.COMPLETED.key,
+                amount = 300L,
+                inGameName = "CHARLIE",
+                createdAt = com.google.firebase.Timestamp(java.util.Date(now - oneDayMs))
+            ),
+            com.example.data.model.WalletTransaction(
+                id = "w_yday",
+                type = com.example.data.model.TransactionType.WITHDRAWAL.key,
+                status = com.example.data.model.TransactionStatus.APPROVED.key,
+                amount = 400L,
+                inGameName = "DELTA",
+                createdAt = com.google.firebase.Timestamp(java.util.Date(now - oneDayMs))
+            ),
+            com.example.data.model.WalletTransaction(
+                id = "d_rej",
+                type = com.example.data.model.TransactionType.DEPOSIT.key,
+                status = com.example.data.model.TransactionStatus.REJECTED.key,
+                amount = 999L,
+                createdAt = com.google.firebase.Timestamp(java.util.Date(now))
+            )
+        )
+
+        val totals = com.example.util.DailyFinanceCalculator.computeTotals(txs)
+        org.junit.Assert.assertEquals(800L, totals.totalApprovedDeposits)
+        org.junit.Assert.assertEquals(600L, totals.totalApprovedWithdrawals)
+        org.junit.Assert.assertEquals(200L, totals.totalProfit)
+        org.junit.Assert.assertEquals(2, totals.totalDepositCount)
+        org.junit.Assert.assertEquals(2, totals.totalWithdrawalCount)
+
+        val summaries = com.example.util.DailyFinanceCalculator.computeDailySummaries(txs, now)
+        org.junit.Assert.assertTrue(summaries.size >= 2)
+        val today = summaries[0]
+        org.junit.Assert.assertTrue(today.isToday)
+        org.junit.Assert.assertEquals(500L, today.approvedDeposits)
+        org.junit.Assert.assertEquals(200L, today.approvedWithdrawals)
+        org.junit.Assert.assertEquals(300L, today.profit)
+        org.junit.Assert.assertEquals(2, today.transactions.size)
+
+        val yday = summaries[1]
+        org.junit.Assert.assertTrue(yday.isYesterday)
+        org.junit.Assert.assertEquals(300L, yday.approvedDeposits)
+        org.junit.Assert.assertEquals(400L, yday.approvedWithdrawals)
+        org.junit.Assert.assertEquals(-100L, yday.profit)
+        org.junit.Assert.assertEquals(2, yday.transactions.size)
+    }
+
+    @Test
+    fun `PrivateSupportCard shows WhatsApp Messenger and private message with no AI bot`() {
+        val context = ensureTestFirebaseInitialized()
+        context.getSharedPreferences("fire8_private_support_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        com.example.util.PrivateSupportPreferences.setSupportWhatsApp(context, "9779800001122")
+        com.example.util.PrivateSupportPreferences.setSupportMessenger(context, "m.me/fire8support")
+
+        var ticketOpened = false
+        composeRule.setContent {
+            LigaArenaTheme {
+                com.example.ui.components.PrivateSupportCard(
+                    profile = sampleProfile(),
+                    onOpenPrivateTicket = { ticketOpened = true },
+                    onShowMessage = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("private_support_card", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("support_whatsapp_private_button", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("support_messenger_private_button", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("AI Bot", substring = true, ignoreCase = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("support_private_message_button").performClick()
+        composeRule.waitForIdle()
+        org.junit.Assert.assertTrue(ticketOpened)
+    }
+
+    @Test
+    fun `Admin DailyFinanceReportCard shows admin-only totals today profit and per-day rows`() {
+        val txs = listOf(
+            com.example.data.model.WalletTransaction(
+                id = "dep_1",
+                type = com.example.data.model.TransactionType.DEPOSIT.key,
+                status = com.example.data.model.TransactionStatus.APPROVED.key,
+                amount = 600L,
+                inGameName = "PRO_FF",
+                createdAt = com.google.firebase.Timestamp.now()
+            ),
+            com.example.data.model.WalletTransaction(
+                id = "wdr_1",
+                type = com.example.data.model.TransactionType.WITHDRAWAL.key,
+                status = com.example.data.model.TransactionStatus.APPROVED.key,
+                amount = 150L,
+                inGameName = "LEGEND_FF",
+                createdAt = com.google.firebase.Timestamp.now()
+            )
+        )
+        composeRule.setContent {
+            LigaArenaTheme {
+                com.example.ui.components.DailyFinanceReportCard(allTransactions = txs)
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("ADMIN ONLY", substring = false).assertExists()
+        composeRule.onNodeWithTag("admin_total_finance_summary", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("admin_total_profit_value", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("today_profit_summary", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("today_profit_value", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `Full Map helpers match Free Fire slots SOLO 48 DUO 24 3v3 16 SQUAD 12`() {
+        org.junit.Assert.assertEquals(48L, Tournament.recommendedFullMapSlots("SOLO"))
+        org.junit.Assert.assertEquals(24L, Tournament.recommendedFullMapSlots("DUO"))
+        org.junit.Assert.assertEquals(16L, Tournament.recommendedFullMapSlots("3V3"))
+        org.junit.Assert.assertEquals(16L, Tournament.recommendedFullMapSlots("TRIO"))
+        org.junit.Assert.assertEquals(12L, Tournament.recommendedFullMapSlots("SQUAD"))
+        org.junit.Assert.assertEquals("Place", Tournament.fullMapUnitLabel("DUO"))
+        org.junit.Assert.assertEquals("Team", Tournament.fullMapUnitLabel("3V3"))
+        org.junit.Assert.assertEquals("Team", Tournament.fullMapUnitLabel("SQUAD"))
+        org.junit.Assert.assertEquals("Slot", Tournament.fullMapUnitLabel("SOLO"))
+    }
+
+    @Test
+    fun `StaffPanel has no AI Bot and Full Map dialog sets Duo 24 and 3v3 16 slots`() {
+        composeRule.setContent {
+            LigaArenaTheme {
+                StaffPanelScreen(
+                    appConfig = AppConfig(),
+                    tournamentsState = UiState.Success(emptyList()),
+                    allUsers = emptyList(),
+                    allTransactions = emptyList(),
+                    selectedRegistrations = emptyList(),
+                    selectedRoomCredentials = null,
+                    isBusy = false,
+                    onSelectTournament = {},
+                    onCreateTournament = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onPublishRoom = { _, _, _, _, _ -> },
+                    onUpdateStatus = { _, _ -> },
+                    onUpdateTournament = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onCancelAndRefund = {},
+                    onDeleteCancelledTournament = {},
+                    onDeleteTournament = {},
+                    onSettleManualKills = { _, _, _, _ -> },
+                    onCreditFullWinnerPrize = { _, _ -> },
+                    onPenalizeFakeScreenshot = { _, _, _, _ -> },
+                    onApproveDeposit = {},
+                    onRejectDeposit = { _, _ -> },
+                    onApproveWithdrawal = { _, _ -> },
+                    onRejectWithdrawal = { _, _ -> },
+                    onToggleBan = { _, _ -> }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        // AI Bot must be completely gone from Staff Panel
+        composeRule.onNodeWithTag("staff_ai_bot_tab").assertDoesNotExist()
+        composeRule.onNodeWithText("AI Bot", substring = true, ignoreCase = true).assertDoesNotExist()
+
+        // Open Full Map Custom dialog & verify Duo = 24 Places, 3v3 = 16 Teams
+        composeRule.onNodeWithTag("create_tournament_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("full_map_format_duo").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("full_map_format_hint").assertTextContains("24 Places", substring = true)
+        composeRule.onNodeWithTag("full_map_format_3v3").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("full_map_format_hint").assertTextContains("16 Teams", substring = true)
+    }
+
+    @Test
+    fun `RoomNotificationHelper registers loud alarm notification channels`() {
+        val context = ensureTestFirebaseInitialized()
+        com.example.util.RoomNotificationHelper.ensureChannel(context)
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val roomChannel = manager.getNotificationChannel(com.example.util.RoomNotificationHelper.CHANNEL_ID)
+        val updateChannel = manager.getNotificationChannel(com.example.util.RoomNotificationHelper.UPDATE_CHANNEL_ID)
+        val adminChannel = manager.getNotificationChannel(com.example.util.RoomNotificationHelper.ADMIN_CHANNEL_ID)
+        org.junit.Assert.assertNotNull(roomChannel)
+        org.junit.Assert.assertNotNull(updateChannel)
+        org.junit.Assert.assertNotNull(adminChannel)
+        org.junit.Assert.assertEquals(android.app.NotificationManager.IMPORTANCE_HIGH, roomChannel.importance)
+        org.junit.Assert.assertTrue(roomChannel.shouldVibrate())
     }
 }
 

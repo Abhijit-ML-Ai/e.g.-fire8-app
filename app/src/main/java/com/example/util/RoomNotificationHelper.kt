@@ -1,6 +1,7 @@
 package com.example.util
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -9,6 +10,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -17,25 +21,33 @@ import com.example.MainActivity
 import com.example.R
 
 /**
- * Local notification helper for alerting joined players the moment Room ID & Password
- * are revealed, and notifying all users when a new Fire8 APK update is published.
+ * Local notification helper with LOUD alarm-priority sound & vibration alerts
+ * for Room ID & Password reveals, Admin staff action alerts, and APK updates.
  */
 object RoomNotificationHelper {
-    const val CHANNEL_ID = "room_credentials_alerts"
-    const val UPDATE_CHANNEL_ID = "app_update_alerts"
-    const val ADMIN_CHANNEL_ID = "admin_staff_alerts"
-    private const val CHANNEL_NAME = "Room ID & Password Alerts"
-    private const val CHANNEL_DESC = "Alerts when your Free Fire custom Room ID, Password, and Slot # are ready."
-    private const val UPDATE_CHANNEL_NAME = "App Update Alerts"
-    private const val UPDATE_CHANNEL_DESC = "Alerts when a new Fire8 APK version is published to download."
-    private const val ADMIN_CHANNEL_NAME = "Admin Staff Alerts"
-    private const val ADMIN_CHANNEL_DESC = "Private Admin-only alerts when Staff approves or rejects a deposit or withdrawal."
+    // New v2 channel IDs so Android applies loud alarm sound, vibration & max importance immediately.
+    const val CHANNEL_ID = "fire8_room_alerts_loud_v2"
+    const val UPDATE_CHANNEL_ID = "fire8_update_alerts_loud_v2"
+    const val ADMIN_CHANNEL_ID = "fire8_admin_alerts_loud_v2"
+
+    private const val LEGACY_CHANNEL_ID = "room_credentials_alerts"
+    private const val LEGACY_UPDATE_CHANNEL_ID = "app_update_alerts"
+    private const val LEGACY_ADMIN_CHANNEL_ID = "admin_staff_alerts"
+
+    private const val CHANNEL_NAME = "Room ID & Password Alerts (Loud)"
+    private const val CHANNEL_DESC = "Loud alerts when your Free Fire custom Room ID, Password, and Slot/Place/Team are ready."
+    private const val UPDATE_CHANNEL_NAME = "App Update Alerts (Loud)"
+    private const val UPDATE_CHANNEL_DESC = "Loud alerts when a new Fire8 APK version is published to download."
+    private const val ADMIN_CHANNEL_NAME = "Admin Staff Alerts (Loud)"
+    private const val ADMIN_CHANNEL_DESC = "Loud private Admin-only alerts when Staff approves or rejects a deposit or withdrawal."
     private const val PREFS_NAME = "fire8_room_alerts"
     private const val KEY_ALERTED_IDS = "alerted_tournament_ids"
     private const val KEY_ALERTED_UPDATE_VERSION = "alerted_update_version_key"
     private const val KEY_ALERTED_ADMIN_IDS = "alerted_admin_alert_ids"
     private const val UPDATE_NOTIFICATION_ID = 90081
     private const val BRAND_AMBER_COLOR = 0xFFFFA000.toInt()
+
+    val LOUD_VIBRATION_PATTERN = longArrayOf(0L, 500L, 200L, 500L, 200L, 600L)
 
     @Volatile
     private var cachedLogoBitmap: Bitmap? = null
@@ -54,44 +66,74 @@ object RoomNotificationHelper {
         }.getOrNull()
     }
 
+    private fun getLoudSoundUri(): Uri? =
+        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+    private fun loudAudioAttributes(): AudioAttributes =
+        AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+    private fun createLoudChannel(
+        manager: NotificationManager,
+        channelId: String,
+        channelName: String,
+        channelDesc: String
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        if (manager.getNotificationChannel(channelId) != null) return
+        val soundUri = getLoudSoundUri()
+        val channel = NotificationChannel(
+            channelId,
+            channelName,
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = channelDesc
+            enableVibration(true)
+            vibrationPattern = LOUD_VIBRATION_PATTERN
+            enableLights(true)
+            lightColor = BRAND_AMBER_COLOR
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            runCatching { setBypassDnd(true) }
+            if (soundUri != null) {
+                setSound(soundUri, loudAudioAttributes())
+            }
+        }
+        manager.createNotificationChannel(channel)
+    }
+
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
-            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    CHANNEL_NAME,
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = CHANNEL_DESC
-                    enableVibration(true)
-                }
-                manager.createNotificationChannel(channel)
-            }
-            if (manager.getNotificationChannel(UPDATE_CHANNEL_ID) == null) {
-                val updateChannel = NotificationChannel(
-                    UPDATE_CHANNEL_ID,
-                    UPDATE_CHANNEL_NAME,
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = UPDATE_CHANNEL_DESC
-                    enableVibration(true)
-                }
-                manager.createNotificationChannel(updateChannel)
-            }
-            if (manager.getNotificationChannel(ADMIN_CHANNEL_ID) == null) {
-                val adminChannel = NotificationChannel(
-                    ADMIN_CHANNEL_ID,
-                    ADMIN_CHANNEL_NAME,
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = ADMIN_CHANNEL_DESC
-                    enableVibration(true)
-                }
-                manager.createNotificationChannel(adminChannel)
-            }
+            // Clean up old quieter channels so users only see the loud v2 channels.
+            runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
+            runCatching { manager.deleteNotificationChannel(LEGACY_UPDATE_CHANNEL_ID) }
+            runCatching { manager.deleteNotificationChannel(LEGACY_ADMIN_CHANNEL_ID) }
+
+            createLoudChannel(manager, CHANNEL_ID, CHANNEL_NAME, CHANNEL_DESC)
+            createLoudChannel(manager, UPDATE_CHANNEL_ID, UPDATE_CHANNEL_NAME, UPDATE_CHANNEL_DESC)
+            createLoudChannel(manager, ADMIN_CHANNEL_ID, ADMIN_CHANNEL_NAME, ADMIN_CHANNEL_DESC)
         }
+    }
+
+    private fun applyLoudAlertDefaults(builder: NotificationCompat.Builder): NotificationCompat.Builder {
+        val soundUri = getLoudSoundUri()
+        return builder
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVibrate(LOUD_VIBRATION_PATTERN)
+            .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
+            .setOnlyAlertOnce(false)
+            .apply {
+                if (soundUri != null) {
+                    setSound(soundUri)
+                }
+            }
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -173,17 +215,17 @@ object RoomNotificationHelper {
             if (note.isNotBlank()) append(" Note: $note")
         }
 
-        val notification = NotificationCompat.Builder(context, ADMIN_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification_room)
-            .setColor(BRAND_AMBER_COLOR)
-            .setLargeIcon(getAppLogoBitmap(context))
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .build()
+        val notification = applyLoudAlertDefaults(
+            NotificationCompat.Builder(context, ADMIN_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_room)
+                .setColor(BRAND_AMBER_COLOR)
+                .setLargeIcon(getAppLogoBitmap(context))
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+        ).build()
 
         runCatching {
             NotificationManagerCompat.from(context).notify(alertId.hashCode(), notification)
@@ -221,16 +263,17 @@ object RoomNotificationHelper {
         }
         val body = "v$versionName (Build $versionCode) • $cleanMsg"
 
-        val builder = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification_room)
-            .setColor(BRAND_AMBER_COLOR)
-            .setLargeIcon(getAppLogoBitmap(context))
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(openAppPendingIntent)
+        val builder = applyLoudAlertDefaults(
+            NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_room)
+                .setColor(BRAND_AMBER_COLOR)
+                .setLargeIcon(getAppLogoBitmap(context))
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .setContentIntent(openAppPendingIntent)
+        )
 
         val normalizedUrl = downloadUrl.trim()
         if (normalizedUrl.startsWith("https://", ignoreCase = true) ||
@@ -296,17 +339,17 @@ object RoomNotificationHelper {
         }
         val body = "$tournamentTitle — $slotPart$credsPart"
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification_room)
-            .setColor(BRAND_AMBER_COLOR)
-            .setLargeIcon(getAppLogoBitmap(context))
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .build()
+        val notification = applyLoudAlertDefaults(
+            NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_room)
+                .setColor(BRAND_AMBER_COLOR)
+                .setLargeIcon(getAppLogoBitmap(context))
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+        ).build()
 
         runCatching {
             NotificationManagerCompat.from(context).notify(tournamentId.hashCode(), notification)

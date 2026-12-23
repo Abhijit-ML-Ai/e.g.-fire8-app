@@ -885,7 +885,8 @@ private fun ArenaShell(
                             completedMatchesState = completedMatchesState,
                             onCompleteAndArchiveMatch = vm::completeAndArchiveMatch,
                             allDisputes = allDisputes,
-                            onUpdateDispute = vm::updateDisputeStatus
+                            onUpdateDispute = vm::updateDisputeStatus,
+                            onShowMessage = showToast
                         )
                         ArenaTab.ADMIN -> AdminPanelScreen(
                             appConfig = appConfig,

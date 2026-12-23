@@ -66,6 +66,8 @@ fun FullMapSlotSheet(
     val slotNumbers = (1..totalSlots).toList()
     val rows = slotNumbers.chunked(2)
     val isStaffInteractive = onSlotClick != null
+    val unitLabel = Tournament.fullMapUnitLabel(tournament.teamType)
+    val unitPlural = "${unitLabel}s"
 
     Surface(
         color = CarbonSurface,
@@ -98,16 +100,16 @@ fun FullMapSlotSheet(
                     )
                     Column {
                         Text(
-                            text = "FREE FIRE SLOT SHEET",
+                            text = "FREE FIRE ${tournament.teamType.uppercase()} ${unitLabel.uppercase()} SHEET",
                             style = MaterialTheme.typography.titleSmall,
                             color = SolarAmber,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = if (isStaffInteractive) {
-                                "$bookedCount/$totalSlots Booked • $settledCount Rewarded"
+                                "$bookedCount/$totalSlots $unitPlural Booked • $settledCount Rewarded"
                             } else {
-                                "$bookedCount/$totalSlots Booked • Random Slot"
+                                "$bookedCount/$totalSlots $unitPlural Booked • Random $unitLabel"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = TextSecondary
@@ -183,7 +185,7 @@ fun FullMapSlotSheet(
                 }
             } else {
                 Text(
-                    text = "Join to receive a random open slot (1–$totalSlots). Sit in your booked slot number inside Free Fire custom.",
+                    text = "Join to receive a random open $unitLabel (1–$totalSlots). Sit in your booked $unitLabel number inside Free Fire custom.",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary
                 )

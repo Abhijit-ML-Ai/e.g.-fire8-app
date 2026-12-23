@@ -124,7 +124,7 @@ fun ReferralProgramCard(
                     Column {
                         Text("REFER & EARN", style = MaterialTheme.typography.titleMedium, color = SolarGold)
                         Text(
-                            "Invite friends — both get ₹$referralBonusAmount Play Cash",
+                            "Invite friends — ₹$referralBonusAmount Referral + ₹${com.example.data.model.AppConfig.WELCOME_BONUS_AMOUNT} Welcome Bonus",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )

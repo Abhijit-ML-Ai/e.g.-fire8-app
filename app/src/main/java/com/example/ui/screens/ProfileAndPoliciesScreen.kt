@@ -54,6 +54,7 @@ import com.example.data.model.Registration
 import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
 import com.example.data.repository.ArenaRepository
+import com.example.ui.components.PrivateSupportCard
 import com.example.ui.components.EditIdentityDialog
 import com.example.ui.components.RaiseDisputeDialog
 import com.example.ui.components.ReferralProgramCard
@@ -231,6 +232,15 @@ fun ProfileAndPoliciesScreen(
                     disputes = myDisputes,
                     isBusy = isBusy,
                     onOpenRaiseDispute = { showRaiseDispute = true }
+                )
+            }
+
+            // Direct Private Support (WhatsApp / Messenger / Private Ticket — NO AI Bot for players)
+            item {
+                PrivateSupportCard(
+                    profile = profile,
+                    onOpenPrivateTicket = { showRaiseDispute = true },
+                    onShowMessage = onShowMessage
                 )
             }
         }

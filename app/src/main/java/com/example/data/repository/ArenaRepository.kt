@@ -178,7 +178,7 @@ class ArenaRepository(
                 "commissionPercent" to 20L,
                 "minDeposit" to 30L,
                 "minWithdrawal" to 200L,
-                "referralBonus" to 10L,
+                "referralBonus" to 5L,
                 "upiId" to "9800000000",
                 "upiDisplayName" to "Fire8 Esports",
                 "esewaId" to "9800000000",
@@ -206,6 +206,9 @@ class ArenaRepository(
             if (snap.getLong("minDeposit") == 20L && snap.getLong("minWithdrawal") == 50L) {
                 updates["minDeposit"] = 30L
                 updates["minWithdrawal"] = 200L
+            }
+            if (snap.getLong("referralBonus") == null || snap.getLong("referralBonus") == 10L) {
+                updates["referralBonus"] = 5L
             }
             if ((snap.getString("supportEmail") ?: "").trim().equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)) {
                 updates["supportEmail"] = ""

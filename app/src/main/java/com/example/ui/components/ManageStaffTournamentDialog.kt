@@ -300,14 +300,28 @@ fun ManageStaffTournamentDialog(
                     )
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("SOLO", "DUO", "SQUAD").forEach { fmt ->
+                        listOf(
+                            "SOLO" to "SOLO (48)",
+                            "DUO" to "DUO (24 Places)",
+                            "3V3" to "3v3 (16 Teams)",
+                            "SQUAD" to "SQUAD (12 Teams)"
+                        ).forEach { (fmt, label) ->
                             FilterChip(
                                 selected = teamType.equals(fmt, ignoreCase = true),
-                                onClick = { teamType = fmt },
-                                label = { Text(fmt) }
+                                onClick = {
+                                    teamType = fmt
+                                    val recSlots = maxOf(minSlots, Tournament.recommendedFullMapSlots(fmt))
+                                    maxSlotsText = recSlots.toString()
+                                },
+                                label = { Text(label) }
                             )
                         }
                     }
+                    Text(
+                        text = Tournament.fullMapFormatDescription(teamType),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TacticalCyan
+                    )
                 }
 
                 OutlinedTextField(

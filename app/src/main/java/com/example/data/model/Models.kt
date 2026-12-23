@@ -168,7 +168,7 @@ data class AppConfig(
     val commissionPercent: Long = 20L,
     val minDeposit: Long = 30L,
     val minWithdrawal: Long = 200L,
-    val referralBonus: Long = 10L,
+    val referralBonus: Long = 5L,
     val upiId: String = "9800000000",
     val upiDisplayName: String = "Fire8 Esports",
     val esewaId: String = "9800000000",
@@ -222,6 +222,8 @@ data class AppConfig(
 
     companion object {
         const val OFFICIAL_APK_URL = "https://github.com/Abhijit-ML-Ai/e.g.-fire8-app/releases/download/latest/Fire8.apk"
+        const val WELCOME_BONUS_AMOUNT = 5L
+        const val DEFAULT_REFERRAL_BONUS_AMOUNT = 5L
 
         fun compareVersionNames(remote: String, local: String): Int {
             fun parseSegments(raw: String): List<Long> {
@@ -348,6 +350,27 @@ data class Tournament(
 
     companion object {
         const val CS_AUTO_CLOSE_MILLIS = 600_000L // 10 minutes
+
+        fun recommendedFullMapSlots(teamType: String): Long = when (teamType.trim().uppercase()) {
+            "SOLO", "1V1" -> 48L
+            "DUO", "2V2" -> 24L
+            "TRIO", "3V3" -> 16L
+            "SQUAD", "4V4" -> 12L
+            else -> 48L
+        }
+
+        fun fullMapUnitLabel(teamType: String): String = when (teamType.trim().uppercase()) {
+            "DUO", "2V2" -> "Place"
+            "TRIO", "3V3", "SQUAD", "4V4" -> "Team"
+            else -> "Slot"
+        }
+
+        fun fullMapFormatDescription(teamType: String): String = when (teamType.trim().uppercase()) {
+            "DUO", "2V2" -> "24 Places (24 Duo teams × 2 = 48 players)"
+            "TRIO", "3V3" -> "16 Teams (16 Trio teams × 3 = 48 players)"
+            "SQUAD", "4V4" -> "12 Teams (12 Squad teams × 4 = 48 players)"
+            else -> "48 Places (48 Solo players, Free Fire standard)"
+        }
 
         fun computeClashSquadCommission(entryFee: Long, commissionPercent: Long = 20L): Long =
             (entryFee.coerceAtLeast(0L) * commissionPercent.coerceIn(0L, 50L)) / 100L

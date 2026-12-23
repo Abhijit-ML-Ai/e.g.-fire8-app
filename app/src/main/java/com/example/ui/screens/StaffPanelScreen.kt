@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -185,7 +186,8 @@ fun StaffPanelScreen(
     completedMatchesState: UiState<List<CompletedMatch>> = UiState.Success(emptyList()),
     onCompleteAndArchiveMatch: (Tournament) -> Unit = {},
     allDisputes: List<DisputeTicket> = emptyList(),
-    onUpdateDispute: (DisputeTicket, DisputeStatus, String) -> Unit = { _, _, _ -> }
+    onUpdateDispute: (DisputeTicket, DisputeStatus, String) -> Unit = { _, _, _ -> },
+    onShowMessage: (String) -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val tournaments = (tournamentsState as? UiState.Success)?.data ?: emptyList()
@@ -203,6 +205,7 @@ fun StaffPanelScreen(
     val bannedUsersCount = remember(allUsers) { allUsers.count { it.isEffectivelyBanned() } }
 
     var showCreateDialog by remember { mutableStateOf(false) }
+    var createDialogInitialMode by remember { mutableStateOf(TournamentMode.FULL_MAP) }
     var manageTargetTournament by remember { mutableStateOf<Tournament?>(null) }
     var roomTargetTournament by remember { mutableStateOf<Tournament?>(null) }
     var killMatch by remember { mutableStateOf<Tournament?>(null) }
@@ -218,7 +221,7 @@ fun StaffPanelScreen(
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text("STAFF PANEL", style = MaterialTheme.typography.headlineMedium, color = TacticalCyan)
             Text(
-                "Custom Rooms • Zoom Proof Check • Bans & Wallet Queue",
+                "Full Map & CS Rooms • Zoom Proof Check • Bans & Wallet",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
@@ -283,17 +286,44 @@ fun StaffPanelScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
-                        Button(
-                            onClick = { showCreateDialog = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = ObsidianBg),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("create_tournament_button")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Create Custom Match (Full Map / Clash Squad)", fontWeight = FontWeight.Bold)
+                            Button(
+                                onClick = {
+                                    createDialogInitialMode = TournamentMode.FULL_MAP
+                                    showCreateDialog = true
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = ObsidianBg),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("create_tournament_button")
+                            ) {
+                                Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Full Map Custom", fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = {
+                                    createDialogInitialMode = TournamentMode.CLASH_SQUAD
+                                    showCreateDialog = true
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = TacticalCyan.copy(alpha = 0.2f),
+                                    contentColor = TacticalCyan
+                                ),
+                                border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("create_cs_tournament_button")
+                            ) {
+                                Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Clash Squad", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
 
@@ -660,6 +690,7 @@ fun StaffPanelScreen(
 
     if (showCreateDialog) {
         CreateTournamentDialog(
+            initialMode = createDialogInitialMode,
             defaultPerKill = appConfig.perKillReward,
             defaultCommission = appConfig.commissionPercent,
             onDismiss = { showCreateDialog = false },
@@ -1197,6 +1228,7 @@ private fun ManualKillPlayerRow(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CreateTournamentDialog(
+    initialMode: TournamentMode = TournamentMode.FULL_MAP,
     defaultPerKill: Long,
     defaultCommission: Long,
     onDismiss: () -> Unit,
@@ -1223,14 +1255,22 @@ private fun CreateTournamentDialog(
         csAllowedGuns: List<String>
     ) -> Unit
 ) {
-    var mode by remember { mutableStateOf(TournamentMode.FULL_MAP) }
-    var title by remember { mutableStateOf("Bermuda Pro Custom #1") }
+    var mode by remember { mutableStateOf(initialMode) }
+    var title by remember {
+        mutableStateOf(if (initialMode == TournamentMode.CLASH_SQUAD) "Clash Squad 1v1" else "Bermuda Full Map SOLO #1")
+    }
     var mapName by remember { mutableStateOf("Bermuda") }
-    var teamType by remember { mutableStateOf("SOLO") }
+    var teamType by remember {
+        mutableStateOf(if (initialMode == TournamentMode.CLASH_SQUAD) "1V1" else "SOLO")
+    }
     var entryFeeText by remember { mutableStateOf("50") }
-    var perKillText by remember { mutableStateOf(defaultPerKill.toString()) }
+    var perKillText by remember {
+        mutableStateOf(if (initialMode == TournamentMode.CLASH_SQUAD) "0" else defaultPerKill.toString())
+    }
     var commText by remember { mutableStateOf(defaultCommission.toString()) }
-    var maxSlotsText by remember { mutableStateOf("48") }
+    var maxSlotsText by remember {
+        mutableStateOf(if (initialMode == TournamentMode.CLASH_SQUAD) "2" else "48")
+    }
     var winningPrizeText by remember { mutableStateOf("400") }
     var scheduleText by remember { mutableStateOf(NepalTimeHelper.currentNepalTimeFormatted()) }
     var rulesText by remember { mutableStateOf("No hacks/panels. Must join with registered IGN & FF UID.") }
@@ -1294,7 +1334,35 @@ private fun CreateTournamentDialog(
                     )
                 }
 
-                if (mode == TournamentMode.CLASH_SQUAD) {
+                if (mode == TournamentMode.FULL_MAP) {
+                    Text("Full Map Format (Free Fire Custom)", style = MaterialTheme.typography.labelMedium, color = SolarAmber)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "SOLO" to "SOLO (48)",
+                            "DUO" to "DUO (24 Places)",
+                            "3V3" to "3v3 (16 Teams)",
+                            "SQUAD" to "SQUAD (12 Teams)"
+                        ).forEach { (fmt, label) ->
+                            FilterChip(
+                                selected = teamType.equals(fmt, ignoreCase = true),
+                                onClick = {
+                                    teamType = fmt
+                                    val recSlots = Tournament.recommendedFullMapSlots(fmt)
+                                    maxSlotsText = recSlots.toString()
+                                    title = "$mapName Full Map $fmt #1"
+                                },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("full_map_format_${fmt.lowercase()}")
+                            )
+                        }
+                    }
+                    Text(
+                        text = Tournament.fullMapFormatDescription(teamType),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TacticalCyan,
+                        modifier = Modifier.testTag("full_map_format_hint")
+                    )
+                } else {
                     Text("CS Format", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("1V1", "2V2", "3V3", "4V4").forEach { fmt ->
@@ -1325,7 +1393,19 @@ private fun CreateTournamentDialog(
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Match Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = mapName, onValueChange = { mapName = it }, label = { Text("Map") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = teamType, onValueChange = { teamType = it }, label = { Text(if (mode == TournamentMode.CLASH_SQUAD) "Format (1V1..4V4)" else "Format (SOLO/4V4)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = teamType,
+                        onValueChange = { raw ->
+                            val upper = raw.uppercase()
+                            teamType = upper
+                            if (mode == TournamentMode.FULL_MAP && upper in listOf("SOLO", "DUO", "TRIO", "3V3", "SQUAD", "4V4")) {
+                                maxSlotsText = Tournament.recommendedFullMapSlots(upper).toString()
+                            }
+                        },
+                        label = { Text(if (mode == TournamentMode.CLASH_SQUAD) "Format (1V1..4V4)" else "Format (SOLO/DUO/3V3/SQUAD)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -1337,13 +1417,16 @@ private fun CreateTournamentDialog(
                         modifier = Modifier.weight(1f)
                     )
                     if (mode == TournamentMode.FULL_MAP) {
+                        val unitLabel = Tournament.fullMapUnitLabel(teamType)
                         OutlinedTextField(
                             value = maxSlotsText,
                             onValueChange = { if (it.all { c -> c.isDigit() }) maxSlotsText = it },
-                            label = { Text("Slots (2-100)") },
+                            label = { Text("${unitLabel}s (2-100)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("full_map_max_slots_input")
                         )
                     }
                 }

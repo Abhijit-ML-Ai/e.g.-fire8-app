@@ -86,6 +86,7 @@ import com.example.data.model.TournamentMode
 import com.example.data.model.TournamentStatus
 import com.example.ui.components.AdminSignedAgreementsContent
 import com.example.ui.components.AdminStaffAlertsContent
+import com.example.ui.components.DailyFinanceReportCard
 import com.example.ui.components.DisputesReviewContent
 import com.example.ui.components.EmptyArenaBox
 import com.example.ui.components.EsewaQrCard
@@ -229,7 +230,12 @@ fun AdminPanelScreen(
         }
 
         when (selectedTab) {
-            0 -> EconomicsConfigTab(appConfig = appConfig, isBusy = isBusy, onSaveConfig = onSaveConfig)
+            0 -> EconomicsConfigTab(
+                appConfig = appConfig,
+                allTransactions = allTransactions,
+                isBusy = isBusy,
+                onSaveConfig = onSaveConfig
+            )
             1 -> UsersManagementTab(
                 allUsers = allUsers,
                 staffEmails = staffEmails,
@@ -410,6 +416,7 @@ private fun FullMapAdminTab(
 @Composable
 private fun EconomicsConfigTab(
     appConfig: AppConfig,
+    allTransactions: List<WalletTransaction> = emptyList(),
     isBusy: Boolean,
     onSaveConfig: (AppConfig) -> Unit
 ) {
@@ -449,6 +456,9 @@ private fun EconomicsConfigTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            DailyFinanceReportCard(allTransactions = allTransactions)
+        }
         item {
             Surface(
                 color = SlateCard,
@@ -497,6 +507,7 @@ private fun EconomicsConfigTab(
                         value = referralBonus,
                         onValueChange = { if (it.all { c -> c.isDigit() }) referralBonus = it },
                         label = { Text("Referral Bonus per Friend (₹ Play Cash)") },
+                        supportingText = { Text("Default: ₹5 Referral Bonus • Welcome Bonus: ₹${AppConfig.WELCOME_BONUS_AMOUNT}") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("admin_referral_bonus_input")
@@ -574,7 +585,7 @@ private fun EconomicsConfigTab(
                                     commissionPercent = (commission.toLongOrNull() ?: 20L).coerceIn(0L, 50L),
                                     minDeposit = (minDeposit.toLongOrNull() ?: 30L).coerceAtLeast(1L),
                                     minWithdrawal = (minWithdraw.toLongOrNull() ?: 200L).coerceAtLeast(1L),
-                                    referralBonus = (referralBonus.toLongOrNull() ?: 10L).coerceIn(0L, 1000L),
+                                    referralBonus = (referralBonus.toLongOrNull() ?: AppConfig.DEFAULT_REFERRAL_BONUS_AMOUNT).coerceIn(0L, 1000L),
                                     esewaId = cleanId,
                                     esewaAccountName = cleanName,
                                     esewaQrBase64 = esewaQrBase64,
