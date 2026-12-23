@@ -282,7 +282,7 @@ fun NotificationReminderCard(
                             permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
                             RoomNotificationHelper.showPreviewStyledNotification(context)
-                            onShowMessage("Sent unique Fire8 HUD loud preview notification!")
+                            onShowMessage("Sent top heads-up preview notification!")
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = ObsidianBg),

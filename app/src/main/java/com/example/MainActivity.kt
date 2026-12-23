@@ -90,7 +90,10 @@ import com.example.util.ApkDownloadState
 import com.example.util.ApkInstallResult
 import com.example.util.LoginAgreementStore
 import com.example.ui.components.AppUpdateDialog
+import com.example.ui.components.BannerTarget
 import com.example.ui.components.CopyableCredentialRow
+import com.example.ui.components.InAppNotificationBus
+import com.example.ui.components.InAppNotificationOverlay
 import com.example.ui.components.MandatoryUpdateGateScreen
 import com.example.ui.components.OneTimeSystemPermissionRequester
 import com.example.ui.components.UpdateAlertBanner
@@ -157,13 +160,38 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             LigaArenaTheme {
-                AppNavigation(
-                    pendingOpenTournamentId = pendingOpenTournamentId.value,
-                    onPendingTournamentConsumed = { pendingOpenTournamentId.value = null },
-                    pendingOpenAdminAlertsSignal = pendingOpenAdminAlertsSignal.intValue,
-                    pendingStartInAppUpdateSignal = pendingStartInAppUpdateSignal.intValue,
-                    onPendingInAppUpdateConsumed = { pendingStartInAppUpdateSignal.intValue = 0 }
-                )
+                val activeBanner by InAppNotificationBus.activeBanner.collectAsStateWithLifecycle()
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AppNavigation(
+                        pendingOpenTournamentId = pendingOpenTournamentId.value,
+                        onPendingTournamentConsumed = { pendingOpenTournamentId.value = null },
+                        pendingOpenAdminAlertsSignal = pendingOpenAdminAlertsSignal.intValue,
+                        pendingStartInAppUpdateSignal = pendingStartInAppUpdateSignal.intValue,
+                        onPendingInAppUpdateConsumed = { pendingStartInAppUpdateSignal.intValue = 0 }
+                    )
+                    InAppNotificationOverlay(
+                        alert = activeBanner,
+                        onOpen = { alert ->
+                            InAppNotificationBus.dismiss(alert.id)
+                            when (alert.target) {
+                                BannerTarget.OPEN_TOURNAMENT -> {
+                                    alert.tournamentId?.takeIf { it.isNotBlank() }?.let { id ->
+                                        pendingOpenTournamentId.value = id
+                                    }
+                                }
+                                BannerTarget.OPEN_ADMIN_ALERTS -> {
+                                    pendingOpenAdminAlertsSignal.intValue += 1
+                                }
+                                BannerTarget.OPEN_UPDATE -> {
+                                    pendingStartInAppUpdateSignal.intValue += 1
+                                }
+                                BannerTarget.OPEN_APP -> Unit
+                            }
+                        },
+                        onDismiss = { InAppNotificationBus.dismiss() },
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
             }
         }
     }

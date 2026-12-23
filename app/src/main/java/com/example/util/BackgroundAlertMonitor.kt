@@ -54,6 +54,8 @@ object BackgroundAlertMonitor {
 
     private var latestRegistrations: List<Registration> = emptyList()
     private var latestTournaments: List<Tournament> = emptyList()
+    private var seededTournaments = false
+    private val seenTournamentIds = mutableSetOf<String>()
 
     private fun resolveDb(context: Context): FirebaseFirestore? = runCatching {
         FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
@@ -100,6 +102,8 @@ object BackgroundAlertMonitor {
         isAdminUser = email.equals(ArenaRepository.BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)
         latestRegistrations = emptyList()
         latestTournaments = emptyList()
+        seededTournaments = false
+        seenTournamentIds.clear()
 
         attachConfigListener(context)
         if (uid != null) {
@@ -163,11 +167,39 @@ object BackgroundAlertMonitor {
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .addSnapshotListener { snap, err ->
                 if (err != null || snap == null) return@addSnapshotListener
-                latestTournaments = runCatching {
+                val tours = runCatching {
                     snap.toObjects(Tournament::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }.getOrDefault(emptyList())
+                latestTournaments = tours
+                detectNewPublishedMatches(context, tours, uid)
                 evaluateRoomAlertsAndReminders(context, db)
             }
+    }
+
+    private fun detectNewPublishedMatches(context: Context, tours: List<Tournament>, currentUid: String) {
+        if (!seededTournaments) {
+            seenTournamentIds.addAll(tours.map { it.id })
+            seededTournaments = true
+            return
+        }
+        val brandNew = tours.filter { tour ->
+            tour.id.isNotBlank() &&
+                !seenTournamentIds.contains(tour.id) &&
+                tour.parsedStatus == TournamentStatus.UPCOMING &&
+                tour.createdBy != currentUid
+        }
+        seenTournamentIds.addAll(tours.map { it.id })
+        brandNew.take(2).forEach { tour ->
+            RoomNotificationHelper.showNewMatchPublishedNotification(
+                context = context,
+                tournamentId = tour.id,
+                tournamentTitle = tour.title,
+                teamType = tour.teamType,
+                entryFee = tour.entryFee,
+                winningPrize = tour.winningPrize,
+                scheduledTimeText = tour.scheduledTimeText
+            )
+        }
     }
 
     private fun attachAdminAlertsListener(context: Context, db: FirebaseFirestore) {

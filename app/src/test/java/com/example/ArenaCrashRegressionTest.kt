@@ -1484,20 +1484,34 @@ class ArenaCrashRegressionTest {
     }
 
     @Test
-    fun `NotificationReminderCard renders controls and custom notification layouts inflate`() {
+    fun `NotificationReminderCard and InAppNotificationOverlay render and open directly`() {
         val context = ensureTestFirebaseInitialized()
-        val inflater = android.view.LayoutInflater.from(context)
-        val collapsed = inflater.inflate(R.layout.notification_fire8_collapsed, null)
-        val expanded = inflater.inflate(R.layout.notification_fire8_expanded, null)
-        org.junit.Assert.assertNotNull(collapsed.findViewById<android.widget.TextView>(R.id.notif_badge))
-        org.junit.Assert.assertNotNull(expanded.findViewById<android.widget.TextView>(R.id.notif_exp_box1_value))
+        var openedTournamentId: String? = null
+        val sampleAlert = com.example.ui.components.InAppBannerAlert(
+            id = "test_room_banner",
+            tag = "ROOM LIVE",
+            title = "Room ID Ready • Place #6",
+            message = "Bermuda Duo #1 — ID: 123456 • Pass: FIRE8",
+            tone = com.example.ui.components.BannerTone.ROOM,
+            target = com.example.ui.components.BannerTarget.OPEN_TOURNAMENT,
+            tournamentId = "tour_banner_42"
+        )
 
         composeRule.setContent {
             LigaArenaTheme {
-                com.example.ui.components.NotificationReminderCard(onShowMessage = {})
+                androidx.compose.foundation.layout.Box {
+                    com.example.ui.components.NotificationReminderCard(onShowMessage = {})
+                    com.example.ui.components.InAppNotificationOverlay(
+                        alert = sampleAlert,
+                        onOpen = { openedTournamentId = it.tournamentId },
+                        onDismiss = {}
+                    )
+                }
             }
         }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("in_app_top_notification").assertExists().performClick()
+        org.junit.Assert.assertEquals("tour_banner_42", openedTournamentId)
         composeRule.onNodeWithTag("notification_reminder_card").assertExists()
         composeRule.onNodeWithTag("auto_remind_switch").assertExists()
         composeRule.onNodeWithTag("preview_notification_button").assertExists()
