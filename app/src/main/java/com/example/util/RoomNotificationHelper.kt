@@ -7,7 +7,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -34,6 +35,24 @@ object RoomNotificationHelper {
     private const val KEY_ALERTED_UPDATE_VERSION = "alerted_update_version_key"
     private const val KEY_ALERTED_ADMIN_IDS = "alerted_admin_alert_ids"
     private const val UPDATE_NOTIFICATION_ID = 90081
+    private const val BRAND_AMBER_COLOR = 0xFFFFA000.toInt()
+
+    @Volatile
+    private var cachedLogoBitmap: Bitmap? = null
+
+    private fun getAppLogoBitmap(context: Context): Bitmap? {
+        cachedLogoBitmap?.takeIf { !it.isRecycled }?.let { return it }
+        return runCatching {
+            val raw = BitmapFactory.decodeResource(
+                context.resources,
+                R.drawable.app_icon_emblem_1797481281645
+            ) ?: return null
+            val scaled = Bitmap.createScaledBitmap(raw, 128, 128, true)
+            if (scaled !== raw) raw.recycle()
+            cachedLogoBitmap = scaled
+            scaled
+        }.getOrNull()
+    }
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -156,6 +175,8 @@ object RoomNotificationHelper {
 
         val notification = NotificationCompat.Builder(context, ADMIN_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_room)
+            .setColor(BRAND_AMBER_COLOR)
+            .setLargeIcon(getAppLogoBitmap(context))
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -202,6 +223,8 @@ object RoomNotificationHelper {
 
         val builder = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_room)
+            .setColor(BRAND_AMBER_COLOR)
+            .setLargeIcon(getAppLogoBitmap(context))
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -275,6 +298,8 @@ object RoomNotificationHelper {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_room)
+            .setColor(BRAND_AMBER_COLOR)
+            .setLargeIcon(getAppLogoBitmap(context))
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
