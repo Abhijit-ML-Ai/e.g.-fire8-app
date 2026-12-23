@@ -5,7 +5,8 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * Restores scheduled Match Reminders and background alert sync after device restart.
+ * Restores scheduled Match Reminders, periodic background sync, and the quiet
+ * live alert foreground service after device restart or app update.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -16,6 +17,8 @@ class BootReceiver : BroadcastReceiver() {
             RoomNotificationHelper.ensureChannel(context)
             MatchReminderHelper.rescheduleAllReminders(context)
             BackgroundAlertJobService.schedulePeriodic(context)
+            BackgroundAlertMonitor.start(context)
+            AlertSyncForegroundService.start(context)
         }
     }
 }

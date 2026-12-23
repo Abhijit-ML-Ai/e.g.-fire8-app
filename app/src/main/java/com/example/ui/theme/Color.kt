@@ -3,22 +3,22 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Color
 
 // Core Obsidian & Tactical Slate Surfaces
-val ObsidianBg = Color(0xFF0A0D14)
-val CarbonSurface = Color(0xFF121722)
-val SlateCard = Color(0xFF19202E)
-val ElevatedSlate = Color(0xFF222B3D)
-val BorderSteel = Color(0xFF2D384D)
+val ObsidianBg = Color(0xFF090B10)
+val CarbonSurface = Color(0xFF10141D)
+val SlateCard = Color(0xFF161B26)
+val ElevatedSlate = Color(0xFF1F2636)
+val BorderSteel = Color(0xFF2A3447)
 
-// High-Contrast Esports Accents
-val SolarAmber = Color(0xFFFF9E00)
-val SolarGold = Color(0xFFFFC300)
-val CrimsonFire = Color(0xFFFF3B5C)
-val TacticalCyan = Color(0xFF00E5FF)
-val EmeraldWin = Color(0xFF00D68F)
-val WarningYellow = Color(0xFFFFCA3A)
+// Classy Luxury Esports Accents
+val SolarAmber = Color(0xFFE5A124)
+val SolarGold = Color(0xFFF2C14E)
+val CrimsonFire = Color(0xFFE64556)
+val TacticalCyan = Color(0xFF4B8EC2)
+val EmeraldWin = Color(0xFF2EA87E)
+val WarningYellow = Color(0xFFE0B341)
 
 // Text Hierarchy
-val TextPrimary = Color(0xFFF5F7FA)
-val TextSecondary = Color(0xFFA7B2C6)
-val TextMuted = Color(0xFF6F7C94)
-val OnAccentDark = Color(0xFF0B0E14)
+val TextPrimary = Color(0xFFF1F3F6)
+val TextSecondary = Color(0xFF9EA9BC)
+val TextMuted = Color(0xFF6B778D)
+val OnAccentDark = Color(0xFF0A0D14)

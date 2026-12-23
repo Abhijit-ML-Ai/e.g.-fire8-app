@@ -54,8 +54,6 @@ object BackgroundAlertMonitor {
 
     private var latestRegistrations: List<Registration> = emptyList()
     private var latestTournaments: List<Tournament> = emptyList()
-    private var seededTournaments = false
-    private val seenTournamentIds = mutableSetOf<String>()
 
     private fun resolveDb(context: Context): FirebaseFirestore? = runCatching {
         FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
@@ -102,13 +100,14 @@ object BackgroundAlertMonitor {
         isAdminUser = email.equals(ArenaRepository.BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)
         latestRegistrations = emptyList()
         latestTournaments = emptyList()
-        seededTournaments = false
-        seenTournamentIds.clear()
 
         attachConfigListener(context)
         if (uid != null) {
             attachListeners(context, uid, email)
             BackgroundAlertJobService.schedulePeriodic(context)
+            AlertSyncForegroundService.start(context)
+        } else {
+            AlertSyncForegroundService.stop(context)
         }
     }
 
@@ -177,18 +176,18 @@ object BackgroundAlertMonitor {
     }
 
     private fun detectNewPublishedMatches(context: Context, tours: List<Tournament>, currentUid: String) {
-        if (!seededTournaments) {
-            seenTournamentIds.addAll(tours.map { it.id })
-            seededTournaments = true
+        if (!RoomNotificationHelper.isPublicTournamentsSeeded(context)) {
+            RoomNotificationHelper.addSeenPublicTournamentIds(context, tours.map { it.id })
             return
         }
+        val seenIds = RoomNotificationHelper.getSeenPublicTournamentIds(context)
         val brandNew = tours.filter { tour ->
             tour.id.isNotBlank() &&
-                !seenTournamentIds.contains(tour.id) &&
+                !seenIds.contains(tour.id) &&
                 tour.parsedStatus == TournamentStatus.UPCOMING &&
                 tour.createdBy != currentUid
         }
-        seenTournamentIds.addAll(tours.map { it.id })
+        RoomNotificationHelper.addSeenPublicTournamentIds(context, tours.map { it.id })
         brandNew.take(2).forEach { tour ->
             RoomNotificationHelper.showNewMatchPublishedNotification(
                 context = context,
@@ -325,19 +324,21 @@ object BackgroundAlertMonitor {
             user.providerData.firstNotNullOfOrNull { it.email?.trim()?.takeIf { e -> e.isNotBlank() } }.orEmpty()
         }
 
-        // 2. Check joined matches & revealed rooms + auto-reminders
+        // 2. Check ALL tournaments (for newly published public custom matches) + joined rooms & auto-reminders
         runCatching {
+            val toursSnap = db.collection("tournaments")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .get(Source.SERVER)
+                .await()
+            val tours = toursSnap.toObjects(Tournament::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            detectNewPublishedMatches(context, tours, uid)
+
             val regsSnap = db.collectionGroup("registrations")
                 .whereEqualTo("userId", uid)
                 .get(Source.SERVER)
                 .await()
             val regs = regsSnap.toObjects(Registration::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             if (regs.isNotEmpty()) {
-                val toursSnap = db.collection("tournaments")
-                    .orderBy("createdAt", Query.Direction.DESCENDING)
-                    .get(Source.SERVER)
-                    .await()
-                val tours = toursSnap.toObjects(Tournament::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 val toursById = tours.associateBy { it.id }
                 val alertedIds = RoomNotificationHelper.getAlertedTournamentIds(context)
                 regs.forEach { reg ->

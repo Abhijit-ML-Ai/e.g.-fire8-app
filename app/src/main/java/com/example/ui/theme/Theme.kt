@@ -36,10 +36,10 @@ private val ArenaDarkColorScheme = darkColorScheme(
 )
 
 private object ColorTokens {
-    val AmberContainer = androidx.compose.ui.graphics.Color(0xFF332100)
-    val CyanContainer = androidx.compose.ui.graphics.Color(0xFF002A33)
-    val CrimsonContainer = androidx.compose.ui.graphics.Color(0xFF380C17)
-    val SubtleDivider = androidx.compose.ui.graphics.Color(0xFF202838)
+    val AmberContainer = androidx.compose.ui.graphics.Color(0xFF2B1F0A)
+    val CyanContainer = androidx.compose.ui.graphics.Color(0xFF132436)
+    val CrimsonContainer = androidx.compose.ui.graphics.Color(0xFF331119)
+    val SubtleDivider = androidx.compose.ui.graphics.Color(0xFF1E2534)
 }
 
 val ArenaShapes = Shapes(

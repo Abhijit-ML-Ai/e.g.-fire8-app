@@ -336,54 +336,76 @@ fun ArenaHomeScreen(
             }
         }
 
-        // Announcement & Economics Strip
+        // Notices Banner — RED ONLY
         item {
             Surface(
-                color = CarbonSurface,
-                border = BorderStroke(1.dp, BorderSteel),
+                color = CrimsonFire.copy(alpha = 0.14f),
+                border = BorderStroke(1.5.dp, CrimsonFire),
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("arena_notice_banner")
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Default.Bolt, contentDescription = null, tint = SolarGold, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Default.Warning,
+                            contentDescription = "Notice",
+                            tint = CrimsonFire,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Text(
-                            text = "Booyah Custom Rooms • Full Map & Clash Squad",
+                            text = "NOTICE",
                             style = MaterialTheme.typography.titleSmall,
-                            color = SolarGold
+                            color = CrimsonFire,
+                            fontWeight = FontWeight.ExtraBold
                         )
                     }
-                    if (appConfig.announcement.isNotBlank()) {
-                        Text(
-                            text = appConfig.announcement,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                    }
+                    Text(
+                        text = appConfig.announcement.ifBlank { "Booyah Custom Rooms • Full Map & Clash Squad" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CrimsonFire,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
 
-        // User Clash Squad Custom Room Creation Card (20% compulsory commission + Coins Required)
+        // User Clash Squad Custom Room Creation Card (Classy dark style + Coins Required)
         if (profile != null) {
             item {
                 val hasCoins = profile.totalCombinedBalance > 0L
+                val accentColor = if (hasCoins) TacticalCyan else SolarAmber
                 Surface(
-                    color = if (hasCoins) TacticalCyan.copy(alpha = 0.09f) else CrimsonFire.copy(alpha = 0.09f),
-                    border = BorderStroke(1.dp, (if (hasCoins) TacticalCyan else SolarAmber).copy(alpha = 0.5f)),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        SlateCard,
+                                        accentColor.copy(alpha = 0.14f)
+                                    )
+                                )
+                            )
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
                             Text(
                                 text = "Host a Clash Squad Custom (CS Only)",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = if (hasCoins) TacticalCyan else SolarAmber
+                                fontWeight = FontWeight.Bold,
+                                color = if (hasCoins) TextPrimary else SolarGold
                             )
                             Text(
                                 text = if (hasCoins) {
@@ -395,7 +417,7 @@ fun ArenaHomeScreen(
                                 color = if (hasCoins) TextSecondary else CrimsonFire
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(10.dp))
                         Button(
                             onClick = {
                                 when {
@@ -411,8 +433,9 @@ fun ArenaHomeScreen(
                                 }
                             },
                             enabled = !isBusy,
+                            shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (hasCoins) TacticalCyan else SolarAmber,
+                                containerColor = accentColor,
                                 contentColor = ObsidianBg
                             ),
                             modifier = Modifier.testTag("user_create_cs_button")
@@ -426,48 +449,117 @@ fun ArenaHomeScreen(
             }
         }
 
-        // Mode & Status Filter Chips
+        // Highlighted Mode Selector (All Modes • Full Map • Clash Squad) + Status Filter Chips
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        FilterChip(
-                            selected = modeFilter == null,
-                            onClick = { modeFilter = null },
-                            label = { Text("All Modes") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SolarAmber.copy(alpha = 0.2f),
-                                selectedLabelColor = SolarAmber
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val allSelected = modeFilter == null
+                    Surface(
+                        onClick = { modeFilter = null },
+                        color = if (allSelected) SolarAmber else SolarAmber.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.5.dp, SolarAmber),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("filter_all_modes")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.SportsEsports,
+                                contentDescription = "All Modes",
+                                tint = if (allSelected) ObsidianBg else SolarAmber,
+                                modifier = Modifier.size(16.dp)
                             )
-                        )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "All Modes",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (allSelected) ObsidianBg else SolarAmber,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    item {
-                        FilterChip(
-                            selected = modeFilter == TournamentMode.FULL_MAP,
-                            onClick = {
-                                modeFilter = if (modeFilter == TournamentMode.FULL_MAP) null else TournamentMode.FULL_MAP
-                            },
-                            label = { Text("Full Map") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SolarAmber.copy(alpha = 0.2f),
-                                selectedLabelColor = SolarAmber
-                            ),
-                            modifier = Modifier.testTag("filter_full_map")
-                        )
+
+                    val fmSelected = modeFilter == TournamentMode.FULL_MAP
+                    Surface(
+                        onClick = {
+                            modeFilter = if (fmSelected) null else TournamentMode.FULL_MAP
+                        },
+                        color = if (fmSelected) EmeraldWin else EmeraldWin.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.5.dp, EmeraldWin),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("filter_full_map")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.Groups,
+                                contentDescription = "Full Map",
+                                tint = if (fmSelected) ObsidianBg else EmeraldWin,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Full Map",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (fmSelected) ObsidianBg else EmeraldWin,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    item {
-                        FilterChip(
-                            selected = modeFilter == TournamentMode.CLASH_SQUAD,
-                            onClick = {
-                                modeFilter = if (modeFilter == TournamentMode.CLASH_SQUAD) null else TournamentMode.CLASH_SQUAD
-                            },
-                            label = { Text("Clash Squad") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = TacticalCyan.copy(alpha = 0.2f),
-                                selectedLabelColor = TacticalCyan
-                            ),
-                            modifier = Modifier.testTag("filter_clash_squad")
-                        )
+
+                    val csSelected = modeFilter == TournamentMode.CLASH_SQUAD
+                    Surface(
+                        onClick = {
+                            modeFilter = if (csSelected) null else TournamentMode.CLASH_SQUAD
+                        },
+                        color = if (csSelected) TacticalCyan else TacticalCyan.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.5.dp, TacticalCyan),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("filter_clash_squad")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.Bolt,
+                                contentDescription = "Clash Squad",
+                                tint = if (csSelected) ObsidianBg else TacticalCyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Clash Squad",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (csSelected) ObsidianBg else TacticalCyan,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -751,9 +843,9 @@ private fun TournamentCard(
     onToggleReminder: () -> Unit = {}
 ) {
     val bannerRes = if (tournament.parsedMode == TournamentMode.FULL_MAP) {
-        R.drawable.img_full_map_1797481325865
+        R.drawable.img_full_map_classy_1798039380608
     } else {
-        R.drawable.img_clash_squad_1797481326038
+        R.drawable.img_clash_squad_classy_1798039381852
     }
     val progress = if (tournament.maxSlots > 0) {
         (tournament.joinedCount.toFloat() / tournament.maxSlots.toFloat()).coerceIn(0f, 1f)
@@ -773,7 +865,7 @@ private fun TournamentCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(128.dp)
+                    .height(138.dp)
                     .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
             ) {
                 Image(
@@ -787,7 +879,11 @@ private fun TournamentCard(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Black.copy(alpha = 0.18f), SlateCard.copy(alpha = 0.96f))
+                                colorStops = arrayOf(
+                                    0f to ObsidianBg.copy(alpha = 0.42f),
+                                    0.48f to SlateCard.copy(alpha = 0.56f),
+                                    1f to SlateCard.copy(alpha = 0.98f)
+                                )
                             )
                         )
                 )

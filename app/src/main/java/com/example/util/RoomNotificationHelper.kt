@@ -41,6 +41,7 @@ object RoomNotificationHelper {
     const val REMINDER_CHANNEL_ID = "fire8_reminder_heads_up_v3"
     const val UPDATE_CHANNEL_ID = "fire8_update_heads_up_v3"
     const val ADMIN_CHANNEL_ID = "fire8_admin_heads_up_v3"
+    const val MONITOR_CHANNEL_ID = "fire8_live_monitor_quiet_v1"
 
     private val OBSOLETE_CHANNELS = listOf(
         "room_credentials_alerts",
@@ -65,13 +66,16 @@ object RoomNotificationHelper {
     private const val KEY_ALERTED_IDS = "alerted_tournament_ids"
     private const val KEY_ALERTED_UPDATE_VERSION = "alerted_update_version_key"
     private const val KEY_ALERTED_ADMIN_IDS = "alerted_admin_alert_ids"
+    private const val KEY_SEEN_PUBLIC_IDS = "seen_public_tournament_ids"
+    private const val KEY_SEEN_PUBLIC_SEEDED = "seen_public_tournaments_seeded"
     private const val UPDATE_NOTIFICATION_ID = 90081
     private const val PREVIEW_NOTIFICATION_ID = 90099
+    const val MONITOR_NOTIFICATION_ID = 90077
 
-    const val COLOR_AMBER = 0xFFFFB300.toInt()
-    const val COLOR_CYAN = 0xFF00B8D4.toInt()
-    const val COLOR_CRIMSON = 0xFFE53935.toInt()
-    const val COLOR_EMERALD = 0xFF00C853.toInt()
+    const val COLOR_AMBER = 0xFFE5A124.toInt()
+    const val COLOR_CYAN = 0xFF4B8EC2.toInt()
+    const val COLOR_CRIMSON = 0xFFE64556.toInt()
+    const val COLOR_EMERALD = 0xFF2EA87E.toInt()
 
     val LOUD_VIBRATION_PATTERN = longArrayOf(0L, 450L, 180L, 450L, 180L, 500L)
 
@@ -159,7 +163,46 @@ object RoomNotificationHelper {
             createHeadsUpChannel(manager, REMINDER_CHANNEL_ID, REMINDER_CHANNEL_NAME, REMINDER_CHANNEL_DESC, COLOR_CYAN)
             createHeadsUpChannel(manager, UPDATE_CHANNEL_ID, UPDATE_CHANNEL_NAME, UPDATE_CHANNEL_DESC, COLOR_EMERALD)
             createHeadsUpChannel(manager, ADMIN_CHANNEL_ID, ADMIN_CHANNEL_NAME, ADMIN_CHANNEL_DESC, COLOR_CRIMSON)
+
+            if (manager.getNotificationChannel(MONITOR_CHANNEL_ID) == null) {
+                val quietChannel = NotificationChannel(
+                    MONITOR_CHANNEL_ID,
+                    "Live Background Alert Sync",
+                    NotificationManager.IMPORTANCE_MIN
+                ).apply {
+                    description = "Keeps Fire8 alert listener active so Room IDs and new matches notify you immediately even when minimized."
+                    setShowBadge(false)
+                    enableVibration(false)
+                    enableLights(false)
+                    setSound(null, null)
+                }
+                manager.createNotificationChannel(quietChannel)
+            }
         }
+    }
+
+    fun buildForegroundMonitorNotification(context: Context): Notification {
+        ensureChannel(context)
+        val openPending = PendingIntent.getActivity(
+            context,
+            MONITOR_NOTIFICATION_ID,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(context, MONITOR_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_room)
+            .setColor(COLOR_CRIMSON)
+            .setContentTitle("Fire8 Live Alerts Active")
+            .setContentText("Watching for Room ID & Password and new matches")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setOngoing(true)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setContentIntent(openPending)
+            .build()
     }
 
     private fun buildHeadsUpBase(
@@ -246,6 +289,25 @@ object RoomNotificationHelper {
         current.add(alertId)
         val trimmed = if (current.size > 150) current.toList().takeLast(100).toSet() else current
         prefs.edit().putStringSet(KEY_ALERTED_ADMIN_IDS, trimmed).apply()
+    }
+
+    fun isPublicTournamentsSeeded(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SEEN_PUBLIC_SEEDED, false)
+
+    fun getSeenPublicTournamentIds(context: Context): Set<String> =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getStringSet(KEY_SEEN_PUBLIC_IDS, emptySet())?.toSet() ?: emptySet()
+
+    fun addSeenPublicTournamentIds(context: Context, ids: Collection<String>) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val current = prefs.getStringSet(KEY_SEEN_PUBLIC_IDS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        current.addAll(ids.filter { it.isNotBlank() })
+        val trimmed = if (current.size > 250) current.toList().takeLast(180).toSet() else current
+        prefs.edit()
+            .putStringSet(KEY_SEEN_PUBLIC_IDS, trimmed)
+            .putBoolean(KEY_SEEN_PUBLIC_SEEDED, true)
+            .apply()
     }
 
     fun showAdminStaffActionNotification(

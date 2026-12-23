@@ -1562,6 +1562,61 @@ class ArenaCrashRegressionTest {
         composeRule.onNodeWithTag("open_downloaded_apk_button").performClick()
         org.junit.Assert.assertTrue(clicked)
     }
+
+    @Test
+    fun `ArenaHomeScreen highlights modes and notice banner and registers background alert service`() {
+        val context = ensureTestFirebaseInitialized()
+        com.example.util.RoomNotificationHelper.ensureChannel(context)
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        org.junit.Assert.assertNotNull(
+            manager.getNotificationChannel(com.example.util.RoomNotificationHelper.MONITOR_CHANNEL_ID)
+        )
+        val pkgInfo = context.packageManager.getPackageInfo(
+            context.packageName,
+            android.content.pm.PackageManager.GET_PERMISSIONS
+        )
+        org.junit.Assert.assertTrue(
+            pkgInfo.requestedPermissions?.contains(android.Manifest.permission.FOREGROUND_SERVICE) == true
+        )
+        org.junit.Assert.assertTrue(
+            pkgInfo.requestedPermissions?.contains(android.Manifest.permission.FOREGROUND_SERVICE_DATA_SYNC) == true
+        )
+        com.example.util.RoomNotificationHelper.addSeenPublicTournamentIds(context, listOf("pub_t1"))
+        org.junit.Assert.assertTrue(com.example.util.RoomNotificationHelper.isPublicTournamentsSeeded(context))
+        org.junit.Assert.assertTrue(
+            com.example.util.RoomNotificationHelper.getSeenPublicTournamentIds(context).contains("pub_t1")
+        )
+
+        composeRule.setContent {
+            LigaArenaTheme {
+                com.example.ui.screens.ArenaHomeScreen(
+                    profile = null,
+                    appConfig = AppConfig(announcement = "Important match notice!"),
+                    tournamentsState = UiState.Success(emptyList()),
+                    myRegistrationsState = UiState.Success(emptyList()),
+                    selectedRegistrations = emptyList(),
+                    selectedRoomCredentials = null,
+                    isBusy = false,
+                    onSelectTournament = {},
+                    onJoinTournament = { _, _ -> },
+                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onPublishRoomCredentials = { _, _, _, _, _ -> },
+                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onCancelUserClashSquadMistake = {},
+                    onSubmitWinningScreenshot = { _, _, _, _ -> },
+                    onSubmitMatchLoss = {},
+                    onSaveIdentity = { _, _, _ -> },
+                    onNavigateToWallet = {},
+                    onShowMessage = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("arena_notice_banner").assertExists()
+        composeRule.onNodeWithTag("filter_all_modes").assertExists().performClick()
+        composeRule.onNodeWithTag("filter_full_map").assertExists().performClick()
+        composeRule.onNodeWithTag("filter_clash_squad").assertExists().performClick()
+    }
 }
 
 

@@ -115,6 +115,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.viewmodel.ArenaViewModel
+import com.example.util.AlertSyncForegroundService
 import com.example.util.BackgroundAlertJobService
 import com.example.util.BackgroundAlertMonitor
 import com.example.util.MatchReminderHelper
@@ -516,14 +517,17 @@ private fun ArenaShell(
         RoomNotificationHelper.ensureChannel(context)
         BackgroundAlertMonitor.start(context)
         BackgroundAlertJobService.schedulePeriodic(context)
+        AlertSyncForegroundService.start(context)
     }
 
     DisposableEffect(lifecycleOwner, vm) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 vm.refreshAppConfig()
+                AlertSyncForegroundService.start(context)
             } else if (event == Lifecycle.Event.ON_STOP) {
-                BackgroundAlertJobService.scheduleQuickCheck(context, 15_000L)
+                AlertSyncForegroundService.start(context)
+                BackgroundAlertJobService.scheduleQuickCheck(context, 10_000L)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

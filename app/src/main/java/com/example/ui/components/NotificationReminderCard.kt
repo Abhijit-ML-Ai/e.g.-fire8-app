@@ -70,6 +70,7 @@ import com.example.ui.theme.TacticalCyan
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.AlertSyncForegroundService
 import com.example.util.MatchReminder
 import com.example.util.MatchReminderHelper
 import com.example.util.NepalTimeHelper
@@ -105,7 +106,8 @@ fun NotificationReminderCard(
         hasPermission = granted || RoomNotificationHelper.hasNotificationPermission(context)
         if (hasPermission) {
             RoomNotificationHelper.ensureChannel(context)
-            onShowMessage("Loud Fire8 HUD notifications enabled!")
+            AlertSyncForegroundService.start(context)
+            onShowMessage("Live background Fire8 notifications enabled!")
         } else {
             onShowMessage("Enable notifications in Settings so Room alerts & reminders arrive.")
         }
@@ -304,6 +306,17 @@ fun NotificationReminderCard(
                     Text("Sound", color = TacticalCyan)
                 }
             }
+            OutlinedButton(
+                onClick = { openBatteryOptimizationSettings(context) },
+                border = BorderStroke(1.dp, CrimsonFire.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("open_battery_settings_button")
+            ) {
+                Icon(Icons.Default.NotificationsActive, null, tint = CrimsonFire, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Allow Unrestricted Background (Recommended)", color = CrimsonFire)
+            }
         }
     }
 }
@@ -492,6 +505,17 @@ fun MatchReminderPickerDialog(
             TextButton(onClick = onDismiss) { Text("Close") }
         }
     )
+}
+
+private fun openBatteryOptimizationSettings(context: android.content.Context) {
+    runCatching {
+        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }.onFailure {
+        openNotificationSettings(context)
+    }
 }
 
 private fun openNotificationSettings(context: android.content.Context) {
