@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,11 +18,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -29,11 +34,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AppConfig
 import com.example.data.model.UserProfile
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.EmeraldWin
@@ -54,9 +62,12 @@ fun PrivateSupportCard(
     profile: UserProfile?,
     onOpenPrivateTicket: () -> Unit,
     onShowMessage: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    supportEmail: String = AppConfig.DEFAULT_SUPPORT_EMAIL
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val cleanSupportEmail = supportEmail.trim().ifBlank { AppConfig.DEFAULT_SUPPORT_EMAIL }
     val supportWhatsApp = remember { PrivateSupportPreferences.getSupportWhatsApp(context) }
     val supportMessenger = remember { PrivateSupportPreferences.getSupportMessenger(context) }
     val hasWhatsApp = supportWhatsApp.isNotBlank()
@@ -199,6 +210,73 @@ fun PrivateSupportCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
+            }
+
+            Surface(
+                onClick = {
+                    val intent = Intent(Intent.ACTION_SENDTO).apply {
+                        data = Uri.parse("mailto:$cleanSupportEmail")
+                        putExtra(Intent.EXTRA_SUBJECT, "Fire8 Support Request")
+                        putExtra(Intent.EXTRA_TEXT, greetingText)
+                    }
+                    val opened = runCatching {
+                        context.startActivity(intent)
+                        true
+                    }.getOrDefault(false)
+                    if (!opened) {
+                        clipboard.setText(AnnotatedString(cleanSupportEmail))
+                        onShowMessage("Support Gmail copied: $cleanSupportEmail")
+                    }
+                },
+                color = ObsidianBg.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, BorderSteel),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("support_email_row")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Email,
+                        contentDescription = "Support Gmail",
+                        tint = SolarAmber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Support Gmail",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                        Text(
+                            text = cleanSupportEmail,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(cleanSupportEmail))
+                            onShowMessage("Support Gmail copied")
+                        },
+                        modifier = Modifier.testTag("copy_support_email_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copy Support Gmail",
+                            tint = SolarAmber,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
 
             OutlinedButton(

@@ -432,6 +432,9 @@ private fun EconomicsConfigTab(
     var esewaName by remember(appConfig) { mutableStateOf(appConfig.effectiveEsewaName) }
     var esewaQrBase64 by remember(appConfig) { mutableStateOf(appConfig.esewaQrBase64) }
     var qrError by remember { mutableStateOf<String?>(null) }
+    var supportEmail by remember(appConfig) {
+        mutableStateOf(appConfig.supportEmail.ifBlank { AppConfig.DEFAULT_SUPPORT_EMAIL })
+    }
     var announcement by remember(appConfig) { mutableStateOf(appConfig.announcement) }
 
     val qrPickerLauncher = rememberLauncherForActivityResult(
@@ -573,6 +576,14 @@ private fun EconomicsConfigTab(
                         Text(msg, style = MaterialTheme.typography.bodySmall, color = CrimsonFire)
                     }
 
+                    OutlinedTextField(
+                        value = supportEmail,
+                        onValueChange = { if (it.length <= 150) supportEmail = it },
+                        label = { Text("Support Gmail") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_support_email_input")
+                    )
+
                     OutlinedTextField(value = announcement, onValueChange = { announcement = it }, label = { Text("Arena Announcement Banner") }, modifier = Modifier.fillMaxWidth())
 
                     Button(
@@ -591,7 +602,7 @@ private fun EconomicsConfigTab(
                                     esewaQrBase64 = esewaQrBase64,
                                     upiId = cleanId,
                                     upiDisplayName = cleanName,
-                                    supportEmail = "",
+                                    supportEmail = supportEmail.trim().ifBlank { AppConfig.DEFAULT_SUPPORT_EMAIL },
                                     announcement = announcement
                                 )
                             )

@@ -32,7 +32,7 @@ service cloud.firestore {
       return isSignedIn() &&
              request.auth.token.email_verified == true &&
              request.auth.token.email is string &&
-             request.auth.token.email.lower() == 'abhijeetgaming804@gmail.com';
+             request.auth.token.email.lower() == 'fireandwin8@gmail.com';
     }
 
     function isAdmin() {

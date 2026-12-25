@@ -6,7 +6,7 @@
   "updatedAt": "2026-12-22",
   "minAndroid": "Android 7.0+",
   "packageId": "com.aistudio.ligaarena.k7m2px",
-  "supportEmail": "abhijeetgaming804@gmail.com",
+  "supportEmail": "fireandwin8@gmail.com",
   "releaseNotes": [
     "Fixed payment proof, dispute proof, match victory proof, and eSewa QR screenshot uploads so HD images attach cleanly every time",
     "Added ImageDecoder fallback and out-of-memory safety for high-resolution phone screenshots",

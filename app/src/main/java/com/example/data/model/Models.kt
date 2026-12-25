@@ -174,7 +174,7 @@ data class AppConfig(
     val esewaId: String = "9800000000",
     val esewaAccountName: String = "Fire8 Esports",
     val esewaQrBase64: String = "",
-    val supportEmail: String = "",
+    val supportEmail: String = DEFAULT_SUPPORT_EMAIL,
     val announcement: String = "Fire8 Full Map & Clash Squad Custom Rooms • Fast eSewa Payouts",
     val fairPlayPolicy: String = DefaultPolicies.FAIR_PLAY,
     val roomRulesPolicy: String = DefaultPolicies.ROOM_RULES,
@@ -222,6 +222,7 @@ data class AppConfig(
 
     companion object {
         const val OFFICIAL_APK_URL = "https://github.com/Abhijit-ML-Ai/e.g.-fire8-app/releases/download/latest/Fire8.apk"
+        const val DEFAULT_SUPPORT_EMAIL = "fireandwin8@gmail.com"
         const val WELCOME_BONUS_AMOUNT = 5L
         const val DEFAULT_REFERRAL_BONUS_AMOUNT = 5L
 

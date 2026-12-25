@@ -241,7 +241,8 @@ fun ProfileAndPoliciesScreen(
                 PrivateSupportCard(
                     profile = profile,
                     onOpenPrivateTicket = { showRaiseDispute = true },
-                    onShowMessage = onShowMessage
+                    onShowMessage = onShowMessage,
+                    supportEmail = appConfig.supportEmail.ifBlank { AppConfig.DEFAULT_SUPPORT_EMAIL }
                 )
             }
 

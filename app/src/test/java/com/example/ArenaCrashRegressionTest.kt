@@ -242,19 +242,22 @@ class ArenaCrashRegressionTest {
     }
 
     @Test
-    fun `ProfileAndPoliciesScreen renders cleanly without exposing support or admin Gmail`() {
+    fun `ProfileAndPoliciesScreen displays configured support Gmail and excludes old Gmail`() {
         ensureTestFirebaseInitialized()
         composeRule.setContent {
             LigaArenaTheme {
                 ProfileAndPoliciesScreen(
                     profile = sampleProfile(),
-                    appConfig = AppConfig(supportEmail = "abhijeetgaming804@gmail.com"),
+                    appConfig = AppConfig(supportEmail = "fireandwin8@gmail.com"),
                     onSaveIdentity = { _, _, _ -> }
                 )
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Support Email", substring = true).assertDoesNotExist()
+        composeRule.onNode(androidx.compose.ui.test.hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("private_support_card"))
+        composeRule.onNodeWithText("Support Gmail", substring = true).assertExists()
+        composeRule.onNodeWithText("fireandwin8@gmail.com", substring = true).assertExists()
         composeRule.onNodeWithText("abhijeetgaming804@gmail.com", substring = true).assertDoesNotExist()
         composeRule.onNodeWithTag("app_permissions_card").assertDoesNotExist()
     }
@@ -568,7 +571,7 @@ class ArenaCrashRegressionTest {
 
     @Test
     fun `Bootstrapped admin profile always renders ADMIN badge even if Firestore role is stale`() {
-        val staleBootstrap = sampleProfile(role = "user").copy(email = "AbhijeetGaming804@gmail.com")
+        val staleBootstrap = sampleProfile(role = "user").copy(email = "FireAndWin8@gmail.com")
         ensureTestFirebaseInitialized()
         composeRule.setContent {
             LigaArenaTheme {

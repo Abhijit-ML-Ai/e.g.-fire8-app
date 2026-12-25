@@ -61,7 +61,8 @@ class ArenaRepository(
     )
 
     companion object {
-        const val BOOTSTRAPPED_ADMIN_EMAIL = "abhijeetgaming804@gmail.com"
+        const val BOOTSTRAPPED_ADMIN_EMAIL = "fireandwin8@gmail.com"
+        private const val LEGACY_ADMIN_EMAIL = "abhijeetgaming804@gmail.com"
     }
 
     private fun requireUserId(): String =
@@ -184,7 +185,7 @@ class ArenaRepository(
                 "esewaId" to "9800000000",
                 "esewaAccountName" to "Fire8 Esports",
                 "esewaQrBase64" to "",
-                "supportEmail" to "",
+                "supportEmail" to AppConfig.DEFAULT_SUPPORT_EMAIL,
                 "announcement" to "Fire8 Full Map & Clash Squad Custom Rooms • Fast eSewa Payouts",
                 "fairPlayPolicy" to DefaultPolicies.FAIR_PLAY,
                 "roomRulesPolicy" to DefaultPolicies.ROOM_RULES,
@@ -210,8 +211,9 @@ class ArenaRepository(
             if (snap.getLong("referralBonus") == null || snap.getLong("referralBonus") == 10L) {
                 updates["referralBonus"] = 5L
             }
-            if ((snap.getString("supportEmail") ?: "").trim().equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)) {
-                updates["supportEmail"] = ""
+            val storedSupport = (snap.getString("supportEmail") ?: "").trim()
+            if (storedSupport.isBlank() || storedSupport.equals(LEGACY_ADMIN_EMAIL, ignoreCase = true)) {
+                updates["supportEmail"] = AppConfig.DEFAULT_SUPPORT_EMAIL
             }
             if (updates.isNotEmpty()) {
                 updates["updatedBy"] = uid
@@ -2658,7 +2660,7 @@ class ArenaRepository(
                 "esewaId" to cleanEsewaId,
                 "esewaAccountName" to cleanEsewaName,
                 "esewaQrBase64" to config.esewaQrBase64.take(350000),
-                "supportEmail" to "",
+                "supportEmail" to config.supportEmail.trim().ifBlank { AppConfig.DEFAULT_SUPPORT_EMAIL }.take(150),
                 "announcement" to config.announcement.trim().take(500),
                 "fairPlayPolicy" to config.fairPlayPolicy.trim().take(4000),
                 "roomRulesPolicy" to config.roomRulesPolicy.trim().take(4000),
