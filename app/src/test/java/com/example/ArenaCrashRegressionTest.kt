@@ -256,8 +256,13 @@ class ArenaCrashRegressionTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("private_support_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("notification_reminder_card").assertDoesNotExist()
+        composeRule.onNodeWithText("Loud Alerts & Reminders", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("Support Gmail", substring = true).assertDoesNotExist()
         composeRule.onNodeWithTag("app_permissions_card").assertDoesNotExist()
+        val context = ensureTestFirebaseInitialized()
+        org.junit.Assert.assertTrue(com.example.util.MatchReminderHelper.isAutoRemindEnabled(context))
+        org.junit.Assert.assertEquals(5, com.example.util.MatchReminderHelper.getDefaultLeadMinutes(context))
     }
 
     @Test

@@ -58,7 +58,6 @@ import com.example.data.model.Registration
 import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
 import com.example.data.repository.ArenaRepository
-import com.example.ui.components.NotificationReminderCard
 import com.example.ui.components.EditIdentityDialog
 import com.example.ui.components.RaiseDisputeDialog
 import com.example.ui.components.ReferralProgramCard
@@ -241,11 +240,6 @@ fun ProfileAndPoliciesScreen(
                     isBusy = isBusy,
                     onOpenRaiseDispute = { showRaiseDispute = true }
                 )
-            }
-
-            // Loud Background Notifications & Match Reminders
-            item {
-                NotificationReminderCard(onShowMessage = onShowMessage)
             }
 
             // Background Music (defaults ON at medium volume)
