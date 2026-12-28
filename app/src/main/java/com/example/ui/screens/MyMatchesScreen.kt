@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,9 +26,11 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AlarmOn
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -36,6 +39,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,6 +74,7 @@ import com.example.ui.components.CompletedMatchCard
 import com.example.ui.components.ConfirmMatchLossDialog
 import com.example.ui.components.CopyableCredentialRow
 import com.example.ui.components.CreatorRoomCredentialsDialog
+import com.example.ui.components.CsMatchStageStrip
 import com.example.ui.components.EmptyArenaBox
 import com.example.ui.components.MatchReminderPickerDialog
 import com.example.ui.components.FullMapSlotSheet
@@ -104,14 +109,29 @@ fun MyMatchesScreen(
     completedMatchesState: UiState<List<CompletedMatch>> = UiState.Success(emptyList()),
     onPublishRoomCredentials: (tournamentId: String, roomId: String, password: String, note: String, reveal: Boolean) -> Unit = { _, _, _, _, _ -> }
 ) {
+    val context = LocalContext.current
+    val historyPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences("fire8_match_history_prefs", Context.MODE_PRIVATE)
+    }
+    val hiddenHistoryKey = remember(profile?.userId) {
+        "hidden_completed_ids_${profile?.userId?.ifBlank { "guest" } ?: "guest"}"
+    }
+    var hiddenCompletedIds by remember(hiddenHistoryKey) {
+        mutableStateOf(historyPrefs.getStringSet(hiddenHistoryKey, emptySet())?.toSet() ?: emptySet())
+    }
+    var showClearHistoryConfirm by remember { mutableStateOf(false) }
+
     val tournamentsMap = remember(tournamentsState) {
         (tournamentsState as? UiState.Success)?.data?.associateBy { it.id } ?: emptyMap()
     }
-    val myCompletedMatches = remember(completedMatchesState, profile?.userId) {
+    val myCompletedMatches = remember(completedMatchesState, profile?.userId, hiddenCompletedIds) {
         val all = (completedMatchesState as? UiState.Success)?.data ?: emptyList()
         val uid = profile?.userId
         if (uid.isNullOrBlank()) emptyList()
-        else all.filter { it.participantIds.contains(uid) || it.winnerUserId == uid || it.loserUserId == uid }
+        else all.filter {
+            (it.participantIds.contains(uid) || it.winnerUserId == uid || it.loserUserId == uid) &&
+                !hiddenCompletedIds.contains(it.id)
+        }
     }
     val nowMs by produceState(initialValue = System.currentTimeMillis()) {
         while (true) {
@@ -119,7 +139,6 @@ fun MyMatchesScreen(
             value = System.currentTimeMillis()
         }
     }
-    val context = LocalContext.current
     val activeReminders by MatchReminderHelper.remindersFlow.collectAsStateWithLifecycle()
     var roomDialogReg by remember { mutableStateOf<Registration?>(null) }
     var slotSheetPair by remember { mutableStateOf<Pair<Tournament, Registration>?>(null) }
@@ -213,6 +232,32 @@ fun MyMatchesScreen(
                                     }
                                 }
 
+                                if (tour != null && (tour.parsedMode == TournamentMode.CLASH_SQUAD || tour.isUserCreated)) {
+                                    val hostName = tour.createdByName.ifBlank { if (isHost) "You" else "Player" }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.testTag("mymatch_creator_name_${reg.tournamentId}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Person,
+                                            contentDescription = "Host",
+                                            tint = if (isHost) TacticalCyan else SolarAmber,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = if (isHost) "Host: $hostName (You)" else "Host: $hostName",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (isHost) TacticalCyan else SolarAmber,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    CsMatchStageStrip(
+                                        tournament = tour,
+                                        myProofSubmitted = reg.hasSubmittedResult,
+                                        mySettled = reg.settled
+                                    )
+                                }
                                 Text(
                                     text = reg.tournamentTitle,
                                     style = MaterialTheme.typography.titleLarge,
@@ -584,12 +629,40 @@ fun MyMatchesScreen(
                     }
                     if (myCompletedMatches.isNotEmpty()) {
                         item {
-                            Text(
-                                text = "COMPLETED MATCHES (${myCompletedMatches.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TacticalCyan,
-                                modifier = Modifier.padding(top = 6.dp)
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "COMPLETED MATCHES (${myCompletedMatches.size})",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TacticalCyan,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedButton(
+                                    onClick = { showClearHistoryConfirm = true },
+                                    border = BorderStroke(1.dp, CrimsonFire.copy(alpha = 0.65f)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.testTag("clear_all_match_history_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteSweep,
+                                        contentDescription = "Delete all match history",
+                                        tint = CrimsonFire,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = "Clear All",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = CrimsonFire,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                         items(myCompletedMatches, key = { "my_completed_${it.id}" }) { match ->
                             CompletedMatchCard(
@@ -602,6 +675,48 @@ fun MyMatchesScreen(
                 }
             }
         }
+    }
+
+    if (showClearHistoryConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryConfirm = false },
+            title = {
+                Text(
+                    text = "Delete All Match History?",
+                    style = MaterialTheme.typography.headlineSmall
+                )
+            },
+            text = {
+                Text(
+                    text = "This removes all ${myCompletedMatches.size} completed match records from your personal history list. Active matches and your wallet balance are not affected.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val updated = hiddenCompletedIds + myCompletedMatches.map { it.id }
+                        hiddenCompletedIds = updated
+                        historyPrefs.edit().putStringSet(hiddenHistoryKey, updated).apply()
+                        showClearHistoryConfirm = false
+                        onShowMessage("Match history cleared.")
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CrimsonFire,
+                        contentColor = TextPrimary
+                    ),
+                    modifier = Modifier.testTag("confirm_clear_match_history_button")
+                ) {
+                    Text("Delete All", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     roomDialogReg?.let { reg ->

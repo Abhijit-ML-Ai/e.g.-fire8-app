@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
@@ -40,6 +43,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -86,18 +90,22 @@ import com.example.ui.components.ConfirmMatchLossDialog
 import com.example.ui.components.CopyableCredentialRow
 import com.example.ui.components.CreateUserClashSquadDialog
 import com.example.ui.components.CreatorRoomCredentialsDialog
+import com.example.ui.components.CsMatchStageStrip
 import com.example.ui.components.EditIdentityDialog
 import com.example.ui.components.EmptyArenaBox
 import com.example.ui.components.FullMapSlotSheet
 import com.example.ui.components.ManageUserClashSquadDialog
 import com.example.ui.components.MatchReminderPickerDialog
 import com.example.ui.components.ModeBadge
+import com.example.ui.components.NotificationCenterDialog
 import com.example.ui.components.PlayerIdentityPill
 import com.example.ui.components.TournamentStatusBadge
 import com.example.ui.components.WinningScreenshotUploadDialog
 import com.example.ui.components.decodeQrBase64
 import com.example.util.MatchReminderHelper
 import com.example.util.NepalTimeHelper
+import com.example.util.NotificationInboxStore
+import com.example.util.RoomNotificationHelper
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CarbonSurface
 import com.example.ui.theme.CrimsonFire
@@ -184,8 +192,26 @@ fun ArenaHomeScreen(
     var reminderTarget by remember { mutableStateOf<Pair<Tournament, Long>?>(null) }
     var screenshotTarget by remember { mutableStateOf<Pair<Tournament, Registration>?>(null) }
     var lossTargetTournament by remember { mutableStateOf<Tournament?>(null) }
+    var showNotifications by remember { mutableStateOf(false) }
+    val inboxNotifications by NotificationInboxStore.items.collectAsStateWithLifecycle()
+    val unreadNotifCount by NotificationInboxStore.unreadCount.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         MatchReminderHelper.getActiveReminders(context)
+        NotificationInboxStore.ensureLoaded(context)
+    }
+    val openCreateCsAction: () -> Unit = {
+        when {
+            profile == null -> onShowMessage("Loading your profile, please wait a moment.")
+            !profile.hasCompleteGameIdentity -> {
+                onShowMessage("Set your Free Fire IGN & UID before creating a custom room.")
+                showEditIdentity = true
+            }
+            profile.totalCombinedBalance <= 0L -> {
+                onShowMessage("You need coins in your wallet to create a custom room. Deposit first.")
+                onNavigateToWallet()
+            }
+            else -> showCreateUserCs = true
+        }
     }
 
     val myRegistrationsByTourId = remember(myRegistrationsState) {
@@ -210,63 +236,129 @@ fun ArenaHomeScreen(
         }
     }
 
-    LazyColumn(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBg)
-            .testTag("arena_home_list"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Top Header + Wallet Pill
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("arena_home_list"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+        // Top Header + Notification Bell + Wallet Pill
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "FIRE8",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = SolarAmber,
+                            fontWeight = FontWeight.Black
+                        )
+                        Surface(
+                            color = TacticalCyan.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = NepalTimeHelper.currentNepalClock(nowMs),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TacticalCyan,
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    .testTag("home_nepal_clock")
+                            )
+                        }
+                    }
                     Text(
-                        text = "FIRE8",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = SolarAmber
-                    )
-                    Text(
-                        text = "Free Fire Custom Tournaments",
+                        text = "Free Fire Custom Arena",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
-                    Text(
-                        text = "Nepal Time: ${NepalTimeHelper.currentNepalClock(nowMs)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TacticalCyan,
-                        modifier = Modifier.testTag("home_nepal_clock")
-                    )
                 }
-                Surface(
-                    onClick = onNavigateToWallet,
-                    color = SlateCard,
-                    border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.6f)),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.testTag("header_wallet_chip")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Box {
+                        Surface(
+                            onClick = { showNotifications = true },
+                            color = SlateCard,
+                            border = BorderStroke(
+                                1.dp,
+                                if (unreadNotifCount > 0) SolarAmber.copy(alpha = 0.7f) else BorderSteel
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("home_notifications_button")
+                        ) {
+                            Box(
+                                modifier = Modifier.size(48.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Notifications,
+                                    contentDescription = "Notifications",
+                                    tint = if (unreadNotifCount > 0) SolarAmber else TextSecondary,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+                        if (unreadNotifCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 2.dp, end = 2.dp)
+                                    .clip(CircleShape)
+                                    .background(CrimsonFire)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    .testTag("home_notifications_badge"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (unreadNotifCount > 9) "9+" else unreadNotifCount.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                    Surface(
+                        onClick = onNavigateToWallet,
+                        color = SlateCard,
+                        border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.testTag("header_wallet_chip")
                     ) {
-                        Icon(
-                            Icons.Default.AccountBalanceWallet,
-                            contentDescription = "Wallet Balance",
-                            tint = SolarAmber,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "₹${profile?.totalCombinedBalance ?: 0}",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.AccountBalanceWallet,
+                                contentDescription = "Wallet Balance",
+                                tint = SolarAmber,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "₹${profile?.totalCombinedBalance ?: 0}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -338,114 +430,109 @@ fun ArenaHomeScreen(
             }
         }
 
-        // Notices Banner — RED ONLY
+        // Notices Strip — sleek left-accent esports style
         item {
             Surface(
-                color = CrimsonFire.copy(alpha = 0.14f),
-                border = BorderStroke(1.5.dp, CrimsonFire),
-                shape = RoundedCornerShape(16.dp),
+                color = SlateCard,
+                border = BorderStroke(1.dp, BorderSteel),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("arena_notice_banner")
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(
-                            Icons.Default.Warning,
-                            contentDescription = "Notice",
-                            tint = CrimsonFire,
-                            modifier = Modifier.size(18.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(CrimsonFire)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "ANNOUNCEMENT",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CrimsonFire,
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "NOTICE",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = CrimsonFire,
-                            fontWeight = FontWeight.ExtraBold
+                            text = appConfig.announcement.ifBlank { "Booyah Custom Rooms • Full Map & Clash Squad" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary
                         )
                     }
-                    Text(
-                        text = appConfig.announcement.ifBlank { "Booyah Custom Rooms • Full Map & Clash Squad" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CrimsonFire,
-                        fontWeight = FontWeight.SemiBold
-                    )
                 }
             }
         }
 
-        // User Clash Squad Custom Room Creation Card (Classy dark style + Coins Required)
-        if (profile != null) {
-            item {
-                val hasCoins = profile.totalCombinedBalance > 0L
-                val accentColor = if (hasCoins) TacticalCyan else SolarAmber
-                Surface(
-                    color = Color.Transparent,
-                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        SlateCard,
-                                        accentColor.copy(alpha = 0.14f)
-                                    )
+        // Always-visible Clash Squad Custom Room Creation Card
+        item {
+            val hasCoins = (profile?.totalCombinedBalance ?: 0L) > 0L
+            val accentColor = if (hasCoins) TacticalCyan else SolarAmber
+            Surface(
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.5f)),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    SlateCard,
+                                    accentColor.copy(alpha = 0.14f)
                                 )
                             )
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Text(
-                                text = "Host a Clash Squad Custom (CS Only)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (hasCoins) TextPrimary else SolarGold
-                            )
-                            Text(
-                                text = if (hasCoins) {
-                                    "You are Host • Coins: ₹${profile.totalCombinedBalance} • Wait for joiner, then share ID/Pass"
-                                } else {
-                                    "Wallet coins required to create CS room (Min deposit ₹${appConfig.minDeposit})"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (hasCoins) TextSecondary else CrimsonFire
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Button(
-                            onClick = {
-                                when {
-                                    !profile.hasCompleteGameIdentity -> {
-                                        onShowMessage("Set your Free Fire IGN & UID before creating a custom room.")
-                                        showEditIdentity = true
-                                    }
-                                    !hasCoins -> {
-                                        onShowMessage("You need coins in your wallet to create a custom room. Deposit first.")
-                                        onNavigateToWallet()
-                                    }
-                                    else -> showCreateUserCs = true
-                                }
+                        Text(
+                            text = "Create Clash Squad Room",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = when {
+                                profile == null -> "Loading wallet balance..."
+                                hasCoins -> "Host 1v1–4v4 • Balance ₹${profile.totalCombinedBalance}"
+                                else -> "Deposit coins (min ₹${appConfig.minDeposit}) to host"
                             },
-                            enabled = !isBusy,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = accentColor,
-                                contentColor = ObsidianBg
-                            ),
-                            modifier = Modifier.testTag("user_create_cs_button")
-                        ) {
-                            Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (hasCoins) "Create CS" else "Add Coins", fontWeight = FontWeight.Bold)
-                        }
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (hasCoins || profile == null) TextSecondary else SolarAmber
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Button(
+                        onClick = openCreateCsAction,
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accentColor,
+                            contentColor = ObsidianBg
+                        ),
+                        modifier = Modifier.testTag("user_create_cs_button")
+                    ) {
+                        Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (hasCoins || profile == null) "Create" else "Add Coins", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -668,6 +755,46 @@ fun ArenaHomeScreen(
                 }
             }
         }
+        }
+
+        if (modeFilter != TournamentMode.FULL_MAP) {
+            ExtendedFloatingActionButton(
+                onClick = openCreateCsAction,
+                icon = { Icon(Icons.Default.Add, contentDescription = "Create CS Room") },
+                text = { Text("Create CS", fontWeight = FontWeight.Bold) },
+                containerColor = SolarAmber,
+                contentColor = ObsidianBg,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 16.dp)
+                    .testTag("home_fab_create_cs")
+            )
+        }
+    }
+
+    if (showNotifications) {
+        NotificationCenterDialog(
+            notifications = inboxNotifications,
+            onMarkAllRead = { NotificationInboxStore.markAllRead(context) },
+            onClearAll = { NotificationInboxStore.clearAll(context) },
+            onOpenNotification = { item ->
+                NotificationInboxStore.markRead(context, item.id)
+                showNotifications = false
+                val targetId = item.tournamentId
+                if (!targetId.isNullOrBlank()) {
+                    val tour = (tournamentsState as? UiState.Success)?.data?.firstOrNull { it.id == targetId }
+                    if (tour != null) {
+                        onSelectTournament(tour.id)
+                        detailTournament = tour
+                    }
+                }
+            },
+            onSendTestAlert = {
+                RoomNotificationHelper.showPreviewStyledNotification(context)
+                onShowMessage("Test notification sent!")
+            },
+            onDismiss = { showNotifications = false }
+        )
     }
 
     if (showEditIdentity && profile != null) {
@@ -889,10 +1016,53 @@ private fun TournamentCard(
                             )
                         )
                 )
+                // Top Creator strip on CS Custom / User rooms (always visible to all players)
+                if (tournament.parsedMode == TournamentMode.CLASH_SQUAD || tournament.isUserCreated) {
+                    val creatorLabel = tournament.createdByName.ifBlank {
+                        if (isCreator) "You" else "Player"
+                    }
+                    Surface(
+                        color = ObsidianBg.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isCreator) TacticalCyan.copy(alpha = 0.7f) else SolarAmber.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 10.dp, top = 8.dp)
+                            .testTag("cs_creator_name_${tournament.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = "Host",
+                                tint = if (isCreator) TacticalCyan else SolarAmber,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = if (isCreator) "Host: $creatorLabel (You)" else "Host: $creatorLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isCreator) TacticalCyan else SolarAmber,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(10.dp),
+                        .padding(
+                            start = 10.dp,
+                            end = 10.dp,
+                            top = if (tournament.parsedMode == TournamentMode.CLASH_SQUAD || tournament.isUserCreated) 34.dp else 10.dp
+                        ),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -904,7 +1074,7 @@ private fun TournamentCard(
                         )
                         if (isCreator && tournament.parsedMode == TournamentMode.CLASH_SQUAD) {
                             StatusBadge(
-                                text = "YOU ARE HOST",
+                                text = "HOST",
                                 color = TacticalCyan,
                                 modifier = Modifier.testTag("host_badge_${tournament.id}")
                             )
@@ -977,12 +1147,18 @@ private fun TournamentCard(
                 if (tournament.parsedMode == TournamentMode.CLASH_SQUAD) {
                     val ammoText = if (!tournament.csLimitedAmmo) "Unlimited Ammo" else "Limited Ammo"
                     val gunsText = if (tournament.csAllGuns) "All Guns" else "${tournament.effectiveAllowedGuns.size} Guns"
+                    val hsText = if (tournament.csHeadshotOnly) " • Headshot" else ""
                     Text(
-                        text = "${tournament.csRounds} Rds • Coin ${tournament.csDefaultCoin} • $ammoText • $gunsText",
+                        text = "${tournament.csRounds} Rds • Coin ${tournament.csDefaultCoin} • $ammoText • $gunsText$hsText",
                         style = MaterialTheme.typography.labelSmall,
                         color = TacticalCyan,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                    CsMatchStageStrip(
+                        tournament = tournament,
+                        myProofSubmitted = myProofSubmitted,
+                        mySettled = mySettled
                     )
                 }
 
@@ -1429,13 +1605,23 @@ private fun TournamentDetailDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(tournament.title, style = MaterialTheme.typography.headlineSmall)
                 Text(
                     "${tournament.parsedMode.displayName} • ${tournament.mapName} • ${tournament.teamType}",
                     style = MaterialTheme.typography.bodySmall,
                     color = SolarAmber
                 )
+                if (tournament.parsedMode == TournamentMode.CLASH_SQUAD || tournament.isUserCreated) {
+                    val hostLabel = tournament.createdByName.ifBlank { if (isCreator) "You" else "Player" }
+                    Text(
+                        text = if (isCreator) "Host: $hostLabel (You)" else "Host: $hostLabel",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TacticalCyan,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("detail_creator_name_${tournament.id}")
+                    )
+                }
             }
         },
         text = {
@@ -1443,6 +1629,13 @@ private fun TournamentDetailDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (tournament.parsedMode == TournamentMode.CLASH_SQUAD) {
+                    CsMatchStageStrip(
+                        tournament = tournament,
+                        myProofSubmitted = myRegistration?.hasSubmittedResult == true,
+                        mySettled = myRegistration?.settled == true
+                    )
+                }
                 if (tournament.isUserCreated && tournament.parsedMode == TournamentMode.CLASH_SQUAD && tournament.parsedStatus == TournamentStatus.UPCOMING) {
                     val remainingMs = tournament.remainingAutoCloseMillis(nowMs)
                     val stopped = tournament.hasParticipantAndCredentials

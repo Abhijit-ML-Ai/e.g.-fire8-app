@@ -1718,6 +1718,140 @@ class ArenaCrashRegressionTest {
             com.example.util.NepalTimeHelper.isSameNepalDay(calNextDay.timeInMillis, cal1.timeInMillis)
         )
     }
+
+    @Test
+    fun `NotificationInboxStore records marks read and clears alerts`() {
+        val context = ensureTestFirebaseInitialized()
+        com.example.util.NotificationInboxStore.clearAll(context)
+        com.example.util.NotificationInboxStore.record(
+            context = context,
+            id = "n_room_1",
+            type = com.example.util.InboxNotificationType.ROOM,
+            title = "Room ID Ready",
+            message = "ID: 12345 • Pass: FIRE8",
+            tournamentId = "t_1"
+        )
+        org.junit.Assert.assertEquals(1, com.example.util.NotificationInboxStore.unreadCount.value)
+        com.example.util.NotificationInboxStore.markAllRead(context)
+        org.junit.Assert.assertEquals(0, com.example.util.NotificationInboxStore.unreadCount.value)
+        com.example.util.NotificationInboxStore.clearAll(context)
+        org.junit.Assert.assertTrue(com.example.util.NotificationInboxStore.items.value.isEmpty())
+    }
+
+    @Test
+    fun `ArenaHomeScreen shows creator name on CS card, Create CS button, and Notification Center`() {
+        val context = ensureTestFirebaseInitialized()
+        com.example.util.NotificationInboxStore.clearAll(context)
+        com.example.util.NotificationInboxStore.record(
+            context = context,
+            id = "inbox_cs_1",
+            type = com.example.util.InboxNotificationType.NEW_MATCH,
+            title = "New CS Match!",
+            message = "Host: PRO_HOST created a 1v1 room",
+            tournamentId = "cs_top_1"
+        )
+        val csRoom = Tournament(
+            id = "cs_top_1",
+            title = "Clash Squad 1v1",
+            mode = "CLASH_SQUAD",
+            mapName = "Bermuda",
+            teamType = "1V1",
+            entryFee = 50L,
+            winningPrize = 80L,
+            maxSlots = 2L,
+            joinedCount = 1L,
+            status = "UPCOMING",
+            createdBy = "host_uid_99",
+            createdByName = "PRO_HOST",
+            creatorRole = "user"
+        )
+        composeRule.setContent {
+            LigaArenaTheme {
+                com.example.ui.screens.ArenaHomeScreen(
+                    profile = sampleProfile().copy(walletBalance = 200L),
+                    appConfig = AppConfig(),
+                    tournamentsState = UiState.Success(listOf(csRoom)),
+                    myRegistrationsState = UiState.Success(emptyList()),
+                    selectedRegistrations = emptyList(),
+                    selectedRoomCredentials = null,
+                    isBusy = false,
+                    onSelectTournament = {},
+                    onJoinTournament = { _, _ -> },
+                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onPublishRoomCredentials = { _, _, _, _, _ -> },
+                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onCancelUserClashSquadMistake = {},
+                    onSubmitWinningScreenshot = { _, _, _, _ -> },
+                    onSubmitMatchLoss = {},
+                    onSaveIdentity = { _, _, _ -> },
+                    onNavigateToWallet = {},
+                    onShowMessage = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("user_create_cs_button").assertExists()
+        composeRule.onNodeWithTag("home_fab_create_cs").assertExists()
+        composeRule.onNodeWithTag("home_notifications_badge", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("home_notifications_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("notification_center_dialog").assertExists()
+        composeRule.onNodeWithText("New CS Match!", substring = true).assertExists()
+        composeRule.onNodeWithTag("mark_all_notifications_read").performClick()
+        composeRule.waitForIdle()
+        org.junit.Assert.assertEquals(0, com.example.util.NotificationInboxStore.unreadCount.value)
+        composeRule.onNodeWithTag("close_notification_center").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("arena_home_list")
+            .performScrollToNode(androidx.compose.ui.test.hasTestTag("tournament_card_cs_top_1"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("cs_creator_name_cs_top_1", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("Host: PRO_HOST", substring = true, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("cs_stage_strip_cs_top_1", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `MyMatchesScreen Clear All button deletes completed match history for user`() {
+        val context = ensureTestFirebaseInitialized()
+        context.getSharedPreferences("fire8_match_history_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        val completed = com.example.data.model.CompletedMatch(
+            id = "cm_clear_1",
+            title = "Old CS Match",
+            mode = "CLASH_SQUAD",
+            teamType = "1V1",
+            participantIds = listOf("user_1", "user_2"),
+            winnerUserId = "user_1",
+            winnerName = "ALPHA_FF",
+            loserUserId = "user_2",
+            winningPrize = 80L,
+            totalDistributed = 80L
+        )
+        composeRule.setContent {
+            LigaArenaTheme {
+                MyMatchesScreen(
+                    profile = sampleProfile().copy(userId = "user_1"),
+                    registrationsState = UiState.Success(emptyList()),
+                    tournamentsState = UiState.Success(emptyList()),
+                    selectedRoomCredentials = null,
+                    isBusy = false,
+                    onSelectTournament = {},
+                    onSubmitWinningScreenshot = { _, _, _, _ -> },
+                    onSubmitMatchLoss = {},
+                    onShowMessage = {},
+                    completedMatchesState = UiState.Success(listOf(completed))
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Old CS Match", substring = true).assertExists()
+        composeRule.onNodeWithTag("clear_all_match_history_button").assertExists().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_clear_match_history_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Old CS Match", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("No matches joined yet", substring = true).assertExists()
+    }
 }
 
 

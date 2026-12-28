@@ -709,12 +709,30 @@ fun CreateUserClashSquadDialog(
                     shadowElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                    val createEnabled = title.trim().length >= 3 && hasSufficientCoins && (allGuns || selectedGuns.isNotEmpty())
+                    val disabledReason = when {
+                        title.trim().length < 3 -> "Enter a room title (at least 3 characters)"
+                        availableCoins <= 0L -> "Deposit coins to create a Clash Squad room"
+                        entryFee < 1L -> "Enter a valid entry fee (min ₹1)"
+                        availableCoins < entryFee -> "Insufficient balance (₹$availableCoins) for ₹$entryFee entry"
+                        !allGuns && selectedGuns.isEmpty() -> "Select at least one gun"
+                        else -> null
+                    }
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (!createEnabled && disabledReason != null) {
+                            Text(
+                                text = disabledReason,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CrimsonFire,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                         OutlinedButton(
                             onClick = onDismiss,
                             shape = RoundedCornerShape(12.dp),
@@ -776,6 +794,7 @@ fun CreateUserClashSquadDialog(
                                 fontWeight = FontWeight.ExtraBold
                             )
                         }
+                    }
                     }
                 }
             }

@@ -853,7 +853,10 @@ private fun ArenaShell(
                                     maxSlots = maxSlots,
                                     scheduledTimeText = schedule,
                                     rulesSummary = rules,
-                                    createdByName = profile?.inGameName?.ifBlank { profile.displayName } ?: "Player",
+                                    createdByName = profile?.inGameName
+                                        ?.ifBlank { profile.displayName }
+                                        ?.ifBlank { profile.email.substringBefore("@") }
+                                        ?.ifBlank { "Player" } ?: "Player",
                                     creatorRole = "user",
                                     csRounds = csRounds,
                                     csDefaultCoin = csCoin,

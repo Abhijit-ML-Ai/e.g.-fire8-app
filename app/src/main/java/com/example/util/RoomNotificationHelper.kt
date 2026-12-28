@@ -255,6 +255,10 @@ object RoomNotificationHelper {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    fun areSystemNotificationsEnabled(context: Context): Boolean =
+        hasNotificationPermission(context) &&
+            runCatching { NotificationManagerCompat.from(context).areNotificationsEnabled() }.getOrDefault(false)
+
     fun getAlertedTournamentIds(context: Context): Set<String> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getStringSet(KEY_ALERTED_IDS, emptySet())?.toSet() ?: emptySet()
@@ -335,6 +339,13 @@ object RoomNotificationHelper {
             append("\nTap to open Admin Alerts.")
         }
 
+        NotificationInboxStore.record(
+            context = context,
+            id = "admin_$alertId",
+            type = InboxNotificationType.ADMIN,
+            title = title,
+            message = shortBody
+        )
         InAppNotificationBus.show(
             InAppBannerAlert(
                 id = "admin_$alertId",
@@ -396,6 +407,13 @@ object RoomNotificationHelper {
         }
         val expandedBody = "$cleanMsg\nTap Update Now to download and install automatically."
 
+        NotificationInboxStore.record(
+            context = context,
+            id = "update_${versionCode}_$versionName",
+            type = InboxNotificationType.UPDATE,
+            title = title,
+            message = cleanMsg
+        )
         InAppNotificationBus.show(
             InAppBannerAlert(
                 id = "update_${versionCode}_$versionName",
@@ -484,6 +502,14 @@ object RoomNotificationHelper {
             }
         }
 
+        NotificationInboxStore.record(
+            context = context,
+            id = "room_$tournamentId",
+            type = InboxNotificationType.ROOM,
+            title = title,
+            message = shortBody,
+            tournamentId = tournamentId
+        )
         InAppNotificationBus.show(
             InAppBannerAlert(
                 id = "room_$tournamentId",
@@ -558,6 +584,14 @@ object RoomNotificationHelper {
             append("\nTap to join right now!")
         }
 
+        NotificationInboxStore.record(
+            context = context,
+            id = "new_match_$tournamentId",
+            type = InboxNotificationType.NEW_MATCH,
+            title = title,
+            message = shortBody,
+            tournamentId = tournamentId
+        )
         InAppNotificationBus.show(
             InAppBannerAlert(
                 id = "new_match_$tournamentId",
@@ -627,6 +661,14 @@ object RoomNotificationHelper {
             append("\nOpen Free Fire and check Fire8 for Room ID & Password!")
         }
 
+        NotificationInboxStore.record(
+            context = context,
+            id = "rem_$tournamentId",
+            type = InboxNotificationType.REMINDER,
+            title = title,
+            message = shortBody,
+            tournamentId = tournamentId
+        )
         InAppNotificationBus.show(
             InAppBannerAlert(
                 id = "rem_$tournamentId",
@@ -695,9 +737,17 @@ object RoomNotificationHelper {
         val shortBody = "Bermuda Duo Custom #1 — ID: 482910 • Pass: FIRE8"
         val expandedBody = "Bermuda Duo Custom #1\nSit in Place #6 inside Free Fire Custom.\nRoom ID: 482910\nPassword: FIRE8\nHeads-up top notifications & in-app alerts are working!"
 
+        val previewId = "preview_${System.currentTimeMillis()}"
+        NotificationInboxStore.record(
+            context = context,
+            id = previewId,
+            type = InboxNotificationType.ROOM,
+            title = title,
+            message = shortBody
+        )
         InAppNotificationBus.show(
             InAppBannerAlert(
-                id = "preview_${System.currentTimeMillis()}",
+                id = previewId,
                 tag = "LIVE PREVIEW",
                 title = title,
                 message = shortBody,

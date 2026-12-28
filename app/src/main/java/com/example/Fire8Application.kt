@@ -4,6 +4,7 @@ import android.app.Application
 import com.example.util.BackgroundAlertJobService
 import com.example.util.BackgroundAlertMonitor
 import com.example.util.MatchReminderHelper
+import com.example.util.NotificationInboxStore
 import com.example.util.RoomNotificationHelper
 
 /**
@@ -13,6 +14,7 @@ import com.example.util.RoomNotificationHelper
 class Fire8Application : Application() {
     override fun onCreate() {
         super.onCreate()
+        NotificationInboxStore.ensureLoaded(this)
         RoomNotificationHelper.ensureChannel(this)
         MatchReminderHelper.rescheduleAllReminders(this)
         BackgroundAlertMonitor.start(this)
