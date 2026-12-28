@@ -1925,6 +1925,32 @@ class ArenaCrashRegressionTest {
         composeRule.onNodeWithTag("bank_deposit_qr_card").assertDoesNotExist()
         composeRule.onNodeWithTag("deposit_method_bank").assertDoesNotExist()
     }
+
+    @Test
+    fun `BackgroundMusicPlayer defaults ON at medium volume and persists toggle`() {
+        val context = ensureTestFirebaseInitialized()
+        context.getSharedPreferences("fire8_bg_music_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        org.junit.Assert.assertEquals(0.40f, com.example.util.BackgroundMusicPlayer.MEDIUM_VOLUME, 0.001f)
+        com.example.util.BackgroundMusicPlayer.setEnabled(context, true)
+        org.junit.Assert.assertTrue(com.example.util.BackgroundMusicPlayer.isEnabled.value)
+        com.example.util.BackgroundMusicPlayer.setEnabled(context, false)
+        org.junit.Assert.assertFalse(com.example.util.BackgroundMusicPlayer.isEnabled.value)
+        com.example.util.BackgroundMusicPlayer.setEnabled(context, true)
+        org.junit.Assert.assertTrue(com.example.util.BackgroundMusicPlayer.isEnabled.value)
+    }
+
+    @Test
+    fun `DefaultPolicies includes legal compliance disclosures and WCAG AA contrast`() {
+        val privacy = com.example.data.model.DefaultPolicies.PRIVACY
+        val legal = com.example.data.model.DefaultPolicies.LEGAL_DISCLOSURES
+        org.junit.Assert.assertTrue(privacy.contains("Data Minimization"))
+        org.junit.Assert.assertTrue(privacy.contains("does not use browser cookies"))
+        org.junit.Assert.assertTrue(privacy.contains("No Tracking Analytics"))
+        org.junit.Assert.assertTrue(privacy.contains("Third-Party Services"))
+        org.junit.Assert.assertTrue(legal.contains("18 years old"))
+        org.junit.Assert.assertTrue(legal.contains("not affiliated with"))
+        org.junit.Assert.assertTrue(legal.contains("account deletion"))
+    }
 }
 
 

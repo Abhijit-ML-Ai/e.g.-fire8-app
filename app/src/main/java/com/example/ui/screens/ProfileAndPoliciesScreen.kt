@@ -22,12 +22,16 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -75,6 +79,8 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.util.ApkDownloadState
+import com.example.util.BackgroundMusicPlayer
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private data class PolicyItem(val title: String, val body: String)
 
@@ -99,6 +105,7 @@ fun ProfileAndPoliciesScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val bgMusicEnabled by BackgroundMusicPlayer.isEnabled.collectAsStateWithLifecycle()
 
     var showEditIdentity by remember { mutableStateOf(false) }
     var showRaiseDispute by remember { mutableStateOf(false) }
@@ -111,7 +118,8 @@ fun ProfileAndPoliciesScreen(
             PolicyItem("Prize & Payout Policy", appConfig.commissionPolicy),
             PolicyItem("Deposit & Withdrawal Policy", appConfig.walletPolicy),
             PolicyItem("Refund & Cancellation Policy", appConfig.refundPolicy),
-            PolicyItem("Privacy Policy & Account Terms", appConfig.privacyPolicy)
+            PolicyItem("Privacy Policy & Account Terms", appConfig.privacyPolicy),
+            PolicyItem("Legal, Age (18+) & Data Rights", com.example.data.model.DefaultPolicies.LEGAL_DISCLOSURES)
         )
     }
 
@@ -238,6 +246,64 @@ fun ProfileAndPoliciesScreen(
             // Loud Background Notifications & Match Reminders
             item {
                 NotificationReminderCard(onShowMessage = onShowMessage)
+            }
+
+            // Background Music (defaults ON at medium volume)
+            item {
+                Surface(
+                    color = SlateCard,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, BorderSteel),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("bg_music_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = if (bgMusicEnabled) Icons.Default.MusicNote else Icons.Default.MusicOff,
+                                contentDescription = "Background Music",
+                                tint = if (bgMusicEnabled) SolarAmber else TextMuted,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Background Music",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (bgMusicEnabled) "Playing at medium volume" else "Muted",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = bgMusicEnabled,
+                            onCheckedChange = { enabled ->
+                                BackgroundMusicPlayer.setEnabled(context, enabled)
+                                onShowMessage(if (enabled) "Background music turned ON." else "Background music muted.")
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ObsidianBg,
+                                checkedTrackColor = SolarAmber
+                            ),
+                            modifier = Modifier.testTag("bg_music_switch")
+                        )
+                    }
+                }
             }
         }
 

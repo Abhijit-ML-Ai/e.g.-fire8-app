@@ -611,10 +611,19 @@ object DefaultPolicies {
 
     const val PRIVACY =
         "1. Fire8 authenticates securely using Google Sign-In (Gmail) via Jetpack Credential Manager after accepting and signing our Terms & Privacy Policy.\n" +
-        "2. Your Free Fire IGN, FF UID, Gmail, referral activity, and optional dispute screenshots are used solely for match slot verification, kill payouts, referral bonuses, dispute resolution, and eSewa wallet support.\n" +
-        "3. Referral Bonus Terms: Each player receives a unique referral code. When a new friend redeems your code once, both accounts earn Play Cash referral bonus automatically. Self-referrals or fake accounts result in bonus reversal and account suspension.\n" +
-        "4. Dispute Resolution: Players may raise disputes directly inside Profile or Matches with screenshot proof. Staff & Admin review disputes and record official resolution notes.\n" +
-        "5. Only one account per player and device is permitted."
+        "2. Data Minimization: We collect only what is needed to run tournaments — your Free Fire IGN, FF UID, Gmail, referral code, wallet records, and optional match/dispute screenshots.\n" +
+        "3. Local Storage (No Cookies): Fire8 is a native Android app and does not use browser cookies. Device storage is used only for essential app state (signed agreement copy, music mute preference, notification de-duplication, and cleared history view).\n" +
+        "4. No Tracking Analytics or Ads: Fire8 does not run advertising SDKs or behavioral analytics tracking.\n" +
+        "5. Third-Party Services: Fire8 uses Google Sign-In, Firebase Authentication, and Cloud Firestore. Payments are manually verified via eSewa / bank transfer.\n" +
+        "6. Referral & Dispute Terms: Each player receives a unique referral code; self-referrals or fake accounts result in bonus reversal and suspension. Disputes may be submitted inside Profile or Matches.\n" +
+        "7. Only one account per player and device is permitted."
+
+    const val LEGAL_DISCLOSURES =
+        "1. Operator Contact & Data Requests: For account deletion, data export, or legal inquiries, email our official operator address (fireandwin8@gmail.com) from your linked Gmail.\n" +
+        "2. Eligibility & Local Laws (18+): Players must be at least 18 years old (or the age of majority in their jurisdiction) and confirm that participating in skill-based entry-fee tournaments is permitted under local laws.\n" +
+        "3. Independent Platform Notice: Fire8 is an independent esports tournament app and is not affiliated with, endorsed by, or sponsored by Garena International or Free Fire.\n" +
+        "4. No Guaranteed Earnings: Match outcomes depend on player skill and fair play. Fire8 makes no guarantee of winnings or income.\n" +
+        "5. Asset & Trademark Rights: All third-party game names and trademarks belong to their respective owners. Players may only upload screenshots and payment proofs they own."
 }
 
 enum class DisputeCategory(val key: String, val label: String) {

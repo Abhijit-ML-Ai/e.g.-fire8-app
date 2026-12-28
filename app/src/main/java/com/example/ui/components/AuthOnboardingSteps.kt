@@ -204,6 +204,7 @@ internal fun TermsAgreementStep(
                     LightPolicyBlock("4. eSewa Deposit & Withdrawal Policy", DefaultPolicies.WALLET)
                     LightPolicyBlock("5. Refund & Cancellation Policy", DefaultPolicies.REFUND)
                     LightPolicyBlock("6. Privacy, Referral & Dispute Terms", DefaultPolicies.PRIVACY)
+                    LightPolicyBlock("7. Legal, Age (18+) & Data Rights", DefaultPolicies.LEGAL_DISCLOSURES)
                 }
             }
 

@@ -118,6 +118,7 @@ import com.example.ui.viewmodel.ArenaViewModel
 import com.example.util.AlertSyncForegroundService
 import com.example.util.BackgroundAlertJobService
 import com.example.util.BackgroundAlertMonitor
+import com.example.util.BackgroundMusicPlayer
 import com.example.util.MatchReminderHelper
 import com.example.util.RoomNotificationHelper
 import com.google.firebase.Firebase
@@ -209,6 +210,23 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra("start_in_app_update", false)) {
             pendingStartInAppUpdateSignal.intValue += 1
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        BackgroundMusicPlayer.onHostResume(applicationContext)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        BackgroundMusicPlayer.onHostPause()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            BackgroundMusicPlayer.onHostDestroy()
+        }
+        super.onDestroy()
     }
 }
 
