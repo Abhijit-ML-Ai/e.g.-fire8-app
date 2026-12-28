@@ -478,17 +478,22 @@ class ArenaViewModel(
         senderEsewaId: String,
         senderName: String,
         minDeposit: Long,
-        proofScreenshotBase64: String
+        proofScreenshotBase64: String,
+        maxDeposit: Long = 10000L,
+        paymentMethod: String = "ESEWA"
     ) {
-        launchMutation("eSewa deposit request submitted with payment proof for verification") {
+        val label = if (paymentMethod.equals("BANK", ignoreCase = true)) "Bank Transfer" else "eSewa"
+        launchMutation("$label deposit request submitted with payment proof for verification") {
             repository.submitDepositRequest(
-                profile,
-                amount,
-                txnRef,
-                senderEsewaId,
-                senderName,
-                minDeposit,
-                proofScreenshotBase64
+                profile = profile,
+                amount = amount,
+                txnRef = txnRef,
+                senderEsewaId = senderEsewaId,
+                senderName = senderName,
+                minDeposit = minDeposit,
+                proofScreenshotBase64 = proofScreenshotBase64,
+                maxDeposit = maxDeposit,
+                paymentMethod = paymentMethod
             )
         }
     }
@@ -498,10 +503,20 @@ class ArenaViewModel(
         amount: Long,
         esewaId: String,
         esewaName: String,
-        minWithdrawal: Long
+        minWithdrawal: Long,
+        maxWithdrawal: Long = 10000L,
+        dailyWithdrawalLimit: Long = 2L
     ) {
         launchMutation("eSewa withdrawal request submitted") {
-            repository.submitWithdrawalRequest(profile, amount, esewaId, esewaName, minWithdrawal)
+            repository.submitWithdrawalRequest(
+                profile = profile,
+                amount = amount,
+                esewaId = esewaId,
+                esewaName = esewaName,
+                minWithdrawal = minWithdrawal,
+                maxWithdrawal = maxWithdrawal,
+                dailyWithdrawalLimit = dailyWithdrawalLimit
+            )
         }
     }
 

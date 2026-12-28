@@ -150,6 +150,38 @@ service cloud.firestore {
         : 10;
     }
 
+    function expectedMinDeposit() {
+      return (exists(/databases/$(database)/documents/app_config/settings) &&
+              ('minDeposit' in get(/databases/$(database)/documents/app_config/settings).data) &&
+              get(/databases/$(database)/documents/app_config/settings).data.minDeposit is int)
+        ? get(/databases/$(database)/documents/app_config/settings).data.minDeposit
+        : 30;
+    }
+
+    function expectedMaxDeposit() {
+      return (exists(/databases/$(database)/documents/app_config/settings) &&
+              ('maxDeposit' in get(/databases/$(database)/documents/app_config/settings).data) &&
+              get(/databases/$(database)/documents/app_config/settings).data.maxDeposit is int)
+        ? get(/databases/$(database)/documents/app_config/settings).data.maxDeposit
+        : 10000;
+    }
+
+    function expectedMinWithdrawal() {
+      return (exists(/databases/$(database)/documents/app_config/settings) &&
+              ('minWithdrawal' in get(/databases/$(database)/documents/app_config/settings).data) &&
+              get(/databases/$(database)/documents/app_config/settings).data.minWithdrawal is int)
+        ? get(/databases/$(database)/documents/app_config/settings).data.minWithdrawal
+        : 200;
+    }
+
+    function expectedMaxWithdrawal() {
+      return (exists(/databases/$(database)/documents/app_config/settings) &&
+              ('maxWithdrawal' in get(/databases/$(database)/documents/app_config/settings).data) &&
+              get(/databases/$(database)/documents/app_config/settings).data.maxWithdrawal is int)
+        ? get(/databases/$(database)/documents/app_config/settings).data.maxWithdrawal
+        : 10000;
+    }
+
     function isValidRoleGrant(data, targetUid) {
       return data.userId is string && data.userId == targetUid &&
              data.email is string && data.email.size() <= 150 &&
@@ -174,12 +206,19 @@ service cloud.firestore {
       return data.perKillReward is int && data.perKillReward >= 0 && data.perKillReward <= 10000 &&
              data.commissionPercent is int && data.commissionPercent >= 0 && data.commissionPercent <= 50 &&
              data.minDeposit is int && data.minDeposit >= 1 && data.minDeposit <= 100000 &&
+             (!('maxDeposit' in data) || (data.maxDeposit is int && data.maxDeposit >= 1 && data.maxDeposit <= 500000)) &&
              data.minWithdrawal is int && data.minWithdrawal >= 1 && data.minWithdrawal <= 100000 &&
+             (!('maxWithdrawal' in data) || (data.maxWithdrawal is int && data.maxWithdrawal >= 1 && data.maxWithdrawal <= 500000)) &&
+             (!('dailyWithdrawalLimit' in data) || (data.dailyWithdrawalLimit is int && data.dailyWithdrawalLimit >= 1 && data.dailyWithdrawalLimit <= 20)) &&
              data.upiId is string && data.upiId.size() >= 1 && data.upiId.size() <= 100 &&
              data.upiDisplayName is string && data.upiDisplayName.size() >= 1 && data.upiDisplayName.size() <= 80 &&
              (!('esewaId' in data) || (data.esewaId is string && data.esewaId.size() <= 100)) &&
              (!('esewaAccountName' in data) || (data.esewaAccountName is string && data.esewaAccountName.size() <= 80)) &&
              (!('esewaQrBase64' in data) || (data.esewaQrBase64 is string && data.esewaQrBase64.size() <= 350000)) &&
+             (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 80)) &&
+             (!('bankAccountName' in data) || (data.bankAccountName is string && data.bankAccountName.size() <= 80)) &&
+             (!('bankAccountNumber' in data) || (data.bankAccountNumber is string && data.bankAccountNumber.size() <= 60)) &&
+             (!('bankBranch' in data) || (data.bankBranch is string && data.bankBranch.size() <= 80)) &&
              data.supportEmail is string && data.supportEmail.size() <= 150 &&
              data.announcement is string && data.announcement.size() <= 500 &&
              data.fairPlayPolicy is string && data.fairPlayPolicy.size() <= 4000 &&
@@ -204,8 +243,10 @@ service cloud.firestore {
                'walletPolicy', 'refundPolicy', 'privacyPolicy', 'updatedBy', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
-               'perKillReward', 'commissionPercent', 'minDeposit', 'minWithdrawal', 'referralBonus',
+               'perKillReward', 'commissionPercent', 'minDeposit', 'maxDeposit',
+               'minWithdrawal', 'maxWithdrawal', 'dailyWithdrawalLimit', 'referralBonus',
                'upiId', 'upiDisplayName', 'esewaId', 'esewaAccountName', 'esewaQrBase64',
+               'bankName', 'bankAccountName', 'bankAccountNumber', 'bankBranch',
                'supportEmail', 'announcement',
                'fairPlayPolicy', 'roomRulesPolicy', 'commissionPolicy',
                'walletPolicy', 'refundPolicy', 'privacyPolicy',
@@ -351,6 +392,7 @@ service cloud.firestore {
              (!('upiId' in data) || (data.upiId is string && data.upiId.size() <= 100)) &&
              (!('esewaId' in data) || (data.esewaId is string && data.esewaId.size() <= 100)) &&
              (!('esewaName' in data) || (data.esewaName is string && data.esewaName.size() <= 80)) &&
+             (!('paymentMethod' in data) || data.paymentMethod in ['ESEWA', 'BANK']) &&
              (!('utrNumber' in data) || (data.utrNumber is string && data.utrNumber.size() <= 60)) &&
              (!('proofScreenshotBase64' in data) || (data.proofScreenshotBase64 is string && data.proofScreenshotBase64.size() <= 720000)) &&
              (!('tournamentId' in data) || (data.tournamentId is string && data.tournamentId.size() <= 128)) &&
@@ -364,7 +406,7 @@ service cloud.firestore {
              ]) &&
              data.keys().hasOnly([
                'userId', 'userEmail', 'inGameName', 'ffUid', 'type', 'amount', 'status',
-               'upiId', 'esewaId', 'esewaName', 'utrNumber', 'proofScreenshotBase64', 'tournamentId', 'note', 'processedBy', 'createdAt', 'updatedAt'
+               'upiId', 'esewaId', 'esewaName', 'paymentMethod', 'utrNumber', 'proofScreenshotBase64', 'tournamentId', 'note', 'processedBy', 'createdAt', 'updatedAt'
              ]);
     }
 
@@ -907,10 +949,16 @@ service cloud.firestore {
                          isStaffOrAdmin() ||
                          (incoming().userId == request.auth.uid && (
                            (incoming().type == 'DEPOSIT' && incoming().status == 'PENDING' &&
+                            incoming().amount >= expectedMinDeposit() &&
+                            incoming().amount <= expectedMaxDeposit() &&
                             ('proofScreenshotBase64' in incoming()) &&
                             incoming().proofScreenshotBase64 is string &&
                             incoming().proofScreenshotBase64.size() > 0) ||
-                           (incoming().type == 'WITHDRAWAL' && incoming().status == 'PENDING') ||
+                           (incoming().type == 'WITHDRAWAL' && incoming().status == 'PENDING' &&
+                            !isCurrentlyBanned(get(/databases/$(database)/documents/users/$(request.auth.uid)).data) &&
+                            (!('paymentMethod' in incoming()) || incoming().paymentMethod == 'ESEWA') &&
+                            incoming().amount >= expectedMinWithdrawal() &&
+                            incoming().amount <= expectedMaxWithdrawal()) ||
                            (incoming().type == 'ENTRY_FEE' && incoming().status == 'COMPLETED') ||
                            (incoming().type == 'REFUND' && incoming().status == 'COMPLETED' &&
                             ('tournamentId' in incoming()) && isValidId(incoming().tournamentId) &&

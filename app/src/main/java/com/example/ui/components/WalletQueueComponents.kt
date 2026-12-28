@@ -412,6 +412,12 @@ private fun VerificationHistoryCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     StatusBadge(tx.parsedType.label.uppercase(), TacticalCyan)
+                    if (tx.parsedType == TransactionType.DEPOSIT) {
+                        StatusBadge(
+                            if (tx.isBankTransfer) "BANK" else "ESEWA",
+                            if (tx.isBankTransfer) SolarGold else TacticalCyan
+                        )
+                    }
                     StatusBadge(tx.parsedStatus.label.uppercase(), badgeColor)
                 }
                 Text(
@@ -431,12 +437,14 @@ private fun VerificationHistoryCard(
                 Text("Gmail: ${tx.userEmail}", style = MaterialTheme.typography.bodySmall, color = TacticalCyan)
             }
             if (!tx.utrNumber.isNullOrBlank()) {
-                Text("eSewa Ref / UTR: ${tx.utrNumber}", style = MaterialTheme.typography.labelSmall, color = SolarGold)
+                val refLabel = if (tx.isBankTransfer) "Bank Ref" else "eSewa Ref / UTR"
+                Text("$refLabel: ${tx.utrNumber}", style = MaterialTheme.typography.labelSmall, color = SolarGold)
             }
             val displayEsewaId = tx.effectiveEsewaId
             if (!displayEsewaId.isNullOrBlank()) {
                 val namePart = tx.esewaName?.takeIf { it.isNotBlank() }?.let { " • $it" } ?: ""
-                Text("eSewa ID: $displayEsewaId$namePart", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                val idLabel = if (tx.isBankTransfer) "Sender A/C" else "eSewa ID"
+                Text("$idLabel: $displayEsewaId$namePart", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
             }
             Text("Note: ${tx.note}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
 
@@ -510,20 +518,34 @@ fun PendingTransactionApprovalCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                StatusBadge(tx.parsedType.label.uppercase(), if (isDeposit) SolarAmber else TacticalCyan)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusBadge(tx.parsedType.label.uppercase(), if (isDeposit) SolarAmber else TacticalCyan)
+                    if (isDeposit) {
+                        StatusBadge(
+                            if (tx.isBankTransfer) "BANK" else "ESEWA",
+                            if (tx.isBankTransfer) SolarGold else TacticalCyan
+                        )
+                    }
+                }
                 Text("₹${tx.amount}", style = MaterialTheme.typography.headlineSmall, color = EmeraldWin, fontWeight = FontWeight.Bold)
             }
             Text("IGN: ${tx.inGameName.ifBlank { "Player" }} • FF UID: ${tx.ffUid.ifBlank { "-" }}", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
             Text("Gmail: ${tx.userEmail}", style = MaterialTheme.typography.bodySmall, color = TacticalCyan)
             if (!tx.utrNumber.isNullOrBlank()) {
-                Text("eSewa Ref: ${tx.utrNumber}", style = MaterialTheme.typography.labelMedium, color = SolarGold)
+                val refLabel = if (tx.isBankTransfer) "Bank Ref" else "eSewa Ref"
+                Text("$refLabel: ${tx.utrNumber}", style = MaterialTheme.typography.labelMedium, color = SolarGold)
             }
             val displayEsewaId = tx.effectiveEsewaId
             if (!displayEsewaId.isNullOrBlank()) {
-                Text("eSewa ID: $displayEsewaId", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                val idLabel = if (tx.isBankTransfer) "Sender A/C" else "eSewa ID"
+                Text("$idLabel: $displayEsewaId", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
             }
             if (!tx.esewaName.isNullOrBlank()) {
-                Text("eSewa Name: ${tx.esewaName}", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                val nameLabel = if (tx.isBankTransfer) "Sender Name" else "eSewa Name"
+                Text("$nameLabel: ${tx.esewaName}", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
             }
             Text(
                 "Submitted: ${formatNptDateTime(tx.createdAt?.toDate())}",

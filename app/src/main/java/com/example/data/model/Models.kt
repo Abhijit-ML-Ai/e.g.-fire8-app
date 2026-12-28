@@ -167,13 +167,20 @@ data class AppConfig(
     val perKillReward: Long = 25L,
     val commissionPercent: Long = 20L,
     val minDeposit: Long = 30L,
+    val maxDeposit: Long = 10000L,
     val minWithdrawal: Long = 200L,
+    val maxWithdrawal: Long = 10000L,
+    val dailyWithdrawalLimit: Long = 2L,
     val referralBonus: Long = 5L,
     val upiId: String = "9800000000",
     val upiDisplayName: String = "Fire8 Esports",
     val esewaId: String = "9800000000",
     val esewaAccountName: String = "Fire8 Esports",
     val esewaQrBase64: String = "",
+    val bankName: String = "",
+    val bankAccountName: String = "",
+    val bankAccountNumber: String = "",
+    val bankBranch: String = "",
     val supportEmail: String = DEFAULT_SUPPORT_EMAIL,
     val announcement: String = "Fire8 Full Map & Clash Squad Custom Rooms • Fast eSewa Payouts",
     val fairPlayPolicy: String = DefaultPolicies.FAIR_PLAY,
@@ -193,6 +200,10 @@ data class AppConfig(
 ) {
     val effectiveEsewaId: String get() = esewaId.ifBlank { upiId }
     val effectiveEsewaName: String get() = esewaAccountName.ifBlank { upiDisplayName }
+    val effectiveMaxDeposit: Long get() = maxOf(minDeposit, maxDeposit.takeIf { it > 0L } ?: 10000L)
+    val effectiveMaxWithdrawal: Long get() = maxOf(minWithdrawal, maxWithdrawal.takeIf { it > 0L } ?: 10000L)
+    val effectiveDailyWithdrawalLimit: Long get() = dailyWithdrawalLimit.coerceIn(1L, 20L)
+    val hasBankDepositConfigured: Boolean get() = bankName.isNotBlank() && bankAccountNumber.isNotBlank()
 
     val normalizedUpdateDownloadUrl: String
         get() {
@@ -508,6 +519,7 @@ data class WalletTransaction(
     val upiId: String? = null,
     val esewaId: String? = null,
     val esewaName: String? = null,
+    val paymentMethod: String = "ESEWA",
     val utrNumber: String? = null,
     val proofScreenshotBase64: String = "",
     val tournamentId: String? = null,
@@ -519,6 +531,7 @@ data class WalletTransaction(
     val parsedType: TransactionType get() = TransactionType.from(type)
     val parsedStatus: TransactionStatus get() = TransactionStatus.from(status)
     val effectiveEsewaId: String? get() = esewaId?.takeIf { it.isNotBlank() } ?: upiId?.takeIf { it.isNotBlank() }
+    val isBankTransfer: Boolean get() = paymentMethod.equals("BANK", ignoreCase = true)
 }
 
 @Keep

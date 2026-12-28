@@ -12,15 +12,15 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,12 +29,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Adjust
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Hardware
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.TrackChanges
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -165,16 +168,24 @@ fun CreateUserClashSquadDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
         Surface(
             color = NavyPanelDeep,
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .testTag("create_cs_custom_screen")
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
+            ) {
                 // Top Bar matching mockup
                 Row(
                     modifier = Modifier
@@ -508,43 +519,107 @@ fun CreateUserClashSquadDialog(
                         }
                     }
 
-                    TextButton(
-                        onClick = { showGunList = !showGunList },
-                        modifier = Modifier.align(Alignment.End)
+                    Surface(
+                        color = if (showGunList) GoldBright.copy(alpha = 0.22f) else TacticalCyan.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(
+                            width = 1.5.dp,
+                            color = if (showGunList) GoldBright else TacticalCyan.copy(alpha = 0.85f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .height(48.dp)
+                            .clickable { showGunList = !showGunList }
+                            .testTag("cs_pick_individual_guns_button")
                     ) {
-                        Text(
-                            text = if (showGunList) "Hide Individual Guns" else "Pick Individual Guns",
-                            color = TacticalCyan,
-                            style = MaterialTheme.typography.labelMedium
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = "Pick Individual Guns",
+                                tint = if (showGunList) GoldBright else TacticalCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (showGunList) {
+                                    "Hide Individual Guns (${if (allGuns) "All" else selectedGuns.size})"
+                                } else {
+                                    "Pick Individual Guns"
+                                },
+                                color = if (showGunList) GoldBright else TacticalCyan,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                imageVector = if (showGunList) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = if (showGunList) GoldBright else TacticalCyan,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
 
                     if (showGunList) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        Surface(
+                            color = NavyPanel,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, GoldBright.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            FreeFireWeapons.ALL_GUNS.forEach { gun ->
-                                val isSelected = allGuns || selectedGuns.contains(gun)
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = {
-                                        val updated = if (allGuns) {
-                                            FreeFireWeapons.ALL_GUNS.toMutableSet().apply { remove(gun) }
-                                        } else {
-                                            selectedGuns.toMutableSet().apply {
-                                                if (contains(gun)) remove(gun) else add(gun)
+                            FlowRow(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FreeFireWeapons.ALL_GUNS.forEach { gun ->
+                                    val isSelected = allGuns || selectedGuns.contains(gun)
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = {
+                                            val updated = if (allGuns) {
+                                                FreeFireWeapons.ALL_GUNS.toMutableSet().apply { remove(gun) }
+                                            } else {
+                                                selectedGuns.toMutableSet().apply {
+                                                    if (contains(gun)) remove(gun) else add(gun)
+                                                }
                                             }
-                                        }
-                                        allGuns = updated.size == FreeFireWeapons.ALL_GUNS.size
-                                        selectedGuns = updated
-                                        selectedCategories = FreeFireWeapons.CATEGORY_MAP.entries
-                                            .filter { (_, list) -> list.any { updated.contains(it) } }
-                                            .map { it.key }
-                                            .toSet()
-                                    },
-                                    label = { Text(gun, style = MaterialTheme.typography.labelSmall) }
-                                )
+                                            allGuns = updated.size == FreeFireWeapons.ALL_GUNS.size
+                                            selectedGuns = updated
+                                            selectedCategories = FreeFireWeapons.CATEGORY_MAP.entries
+                                                .filter { (_, list) -> list.any { updated.contains(it) } }
+                                                .map { it.key }
+                                                .toSet()
+                                        },
+                                        label = {
+                                            Text(
+                                                text = gun,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = NavyPanelDeep,
+                                            labelColor = TextSecondary,
+                                            selectedContainerColor = GoldBright.copy(alpha = 0.24f),
+                                            selectedLabelColor = GoldBright
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = isSelected,
+                                            borderColor = NavyBorder,
+                                            selectedBorderColor = GoldBright,
+                                            selectedBorderWidth = 1.5.dp
+                                        )
+                                    )
+                                }
                             }
                         }
                     }
@@ -628,10 +703,10 @@ fun CreateUserClashSquadDialog(
                     Spacer(Modifier.height(6.dp))
                 }
 
-                // Bottom Pinned Cancel / Create Row matching mockup
+                // Bottom Pinned Cancel / Create Row (clean flat surface, zero shadow seam)
                 Surface(
                     color = NavyPanelDeep,
-                    shadowElevation = 10.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(

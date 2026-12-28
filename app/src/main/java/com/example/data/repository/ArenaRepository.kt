@@ -178,13 +178,20 @@ class ArenaRepository(
                 "perKillReward" to 25L,
                 "commissionPercent" to 20L,
                 "minDeposit" to 30L,
+                "maxDeposit" to 10000L,
                 "minWithdrawal" to 200L,
+                "maxWithdrawal" to 10000L,
+                "dailyWithdrawalLimit" to 2L,
                 "referralBonus" to 5L,
                 "upiId" to "9800000000",
                 "upiDisplayName" to "Fire8 Esports",
                 "esewaId" to "9800000000",
                 "esewaAccountName" to "Fire8 Esports",
                 "esewaQrBase64" to "",
+                "bankName" to "",
+                "bankAccountName" to "",
+                "bankAccountNumber" to "",
+                "bankBranch" to "",
                 "supportEmail" to AppConfig.DEFAULT_SUPPORT_EMAIL,
                 "announcement" to "Fire8 Full Map & Clash Squad Custom Rooms • Fast eSewa Payouts",
                 "fairPlayPolicy" to DefaultPolicies.FAIR_PLAY,
@@ -207,6 +214,15 @@ class ArenaRepository(
             if (snap.getLong("minDeposit") == 20L && snap.getLong("minWithdrawal") == 50L) {
                 updates["minDeposit"] = 30L
                 updates["minWithdrawal"] = 200L
+            }
+            if (snap.getLong("maxDeposit") == null) {
+                updates["maxDeposit"] = 10000L
+            }
+            if (snap.getLong("maxWithdrawal") == null) {
+                updates["maxWithdrawal"] = 10000L
+            }
+            if (snap.getLong("dailyWithdrawalLimit") == null) {
+                updates["dailyWithdrawalLimit"] = 2L
             }
             if (snap.getLong("referralBonus") == null || snap.getLong("referralBonus") == 10L) {
                 updates["referralBonus"] = 5L
@@ -621,17 +637,25 @@ class ArenaRepository(
         senderEsewaId: String,
         senderName: String,
         minDeposit: Long,
-        proofScreenshotBase64: String
+        proofScreenshotBase64: String,
+        maxDeposit: Long = 10000L,
+        paymentMethod: String = "ESEWA"
     ): Result<Unit> {
         val cleanRef = txnRef.trim()
-        val cleanEsewaId = senderEsewaId.trim()
+        val cleanSenderId = senderEsewaId.trim()
         val cleanName = senderName.trim()
         val cleanProof = proofScreenshotBase64.trim()
+        val normalizedMethod = paymentMethod.trim().uppercase().let { if (it == "BANK") "BANK" else "ESEWA" }
+        val effectiveMaxDeposit = maxOf(minDeposit, maxDeposit)
         if (amount < minDeposit) {
             return Result.failure(IllegalArgumentException("Minimum deposit is ₹$minDeposit."))
         }
+        if (amount > effectiveMaxDeposit) {
+            return Result.failure(IllegalArgumentException("Maximum deposit is ₹$effectiveMaxDeposit per request."))
+        }
         if (cleanRef.length < 4 || cleanRef.length > 60) {
-            return Result.failure(IllegalArgumentException("Enter a valid eSewa Transaction / Reference ID."))
+            val label = if (normalizedMethod == "BANK") "Bank Transfer Reference / Receipt ID" else "eSewa Transaction / Reference ID"
+            return Result.failure(IllegalArgumentException("Enter a valid $label."))
         }
         if (cleanProof.isBlank()) {
             return Result.failure(IllegalArgumentException("Payment proof screenshot is required for deposit."))
@@ -643,6 +667,11 @@ class ArenaRepository(
         return try {
             val uid = requireUserId()
             val txRef = db.collection("transactions").document()
+            val depositNote = if (normalizedMethod == "BANK") {
+                "Bank Transfer Deposit • Ref $cleanRef"
+            } else {
+                "eSewa QR Deposit • Ref $cleanRef"
+            }
             val payload = mapOf(
                 "userId" to uid,
                 "userEmail" to profile.email.trim().take(150),
@@ -651,11 +680,12 @@ class ArenaRepository(
                 "type" to "DEPOSIT",
                 "amount" to amount,
                 "status" to "PENDING",
-                "esewaId" to cleanEsewaId.take(100).ifBlank { null },
+                "paymentMethod" to normalizedMethod,
+                "esewaId" to cleanSenderId.take(100).ifBlank { null },
                 "esewaName" to cleanName.take(80).ifBlank { null },
                 "utrNumber" to cleanRef.take(60),
                 "proofScreenshotBase64" to cleanProof,
-                "note" to "eSewa QR Deposit • Ref $cleanRef".take(300),
+                "note" to depositNote.take(300),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null }
@@ -674,15 +704,22 @@ class ArenaRepository(
         amount: Long,
         esewaId: String,
         esewaName: String,
-        minWithdrawal: Long
+        minWithdrawal: Long,
+        maxWithdrawal: Long = 10000L,
+        dailyWithdrawalLimit: Long = 2L
     ): Result<Unit> {
         val cleanId = esewaId.trim()
         val cleanName = esewaName.trim()
+        val effectiveMaxWithdrawal = maxOf(minWithdrawal, maxWithdrawal)
+        val effectiveDailyLimit = dailyWithdrawalLimit.coerceIn(1L, 20L)
         if (profile.isEffectivelyBanned()) {
             return Result.failure(IllegalStateException("Banned accounts cannot request withdrawals. Contact Staff/Admin."))
         }
         if (amount < minWithdrawal) {
             return Result.failure(IllegalArgumentException("Minimum withdrawal is ₹$minWithdrawal."))
+        }
+        if (amount > effectiveMaxWithdrawal) {
+            return Result.failure(IllegalArgumentException("Maximum withdrawal is ₹$effectiveMaxWithdrawal per request."))
         }
         if (cleanId.length < 4 || cleanId.length > 100) {
             return Result.failure(IllegalArgumentException("Enter a valid eSewa ID (phone or email)."))
@@ -696,11 +733,40 @@ class ArenaRepository(
         val path = "transactions"
         return try {
             val uid = requireUserId()
+            // Enforce daily withdrawal cap in Nepal Time (excluding REJECTED requests).
+            // Single-field equality query on userId avoids requiring a composite index.
+            val existingUserTxs = db.collection("transactions")
+                .whereEqualTo("userId", uid)
+                .get()
+                .await()
+            val nowMs = System.currentTimeMillis()
+            val todayUsed = existingUserTxs.documents.count { doc ->
+                val txType = (doc.getString("type") ?: "").uppercase()
+                val txStatus = (doc.getString("status") ?: "").uppercase()
+                val createdMs = doc.getTimestamp("createdAt")?.toDate()?.time
+                txType == "WITHDRAWAL" &&
+                    txStatus != "REJECTED" &&
+                    createdMs != null &&
+                    com.example.util.NepalTimeHelper.isSameNepalDay(createdMs, nowMs)
+            }
+            if (todayUsed >= effectiveDailyLimit) {
+                return Result.failure(
+                    IllegalStateException("Daily withdrawal limit reached ($effectiveDailyLimit/$effectiveDailyLimit today). Try again tomorrow (NPT).")
+                )
+            }
+
             val userRef = db.collection("users").document(uid)
             val txRef = db.collection("transactions").document()
 
             db.runTransaction { tx ->
                 val userSnap = tx.get(userRef)
+                val isBanned = userSnap.getBoolean("banned") == true
+                val banType = (userSnap.getString("banType") ?: "").uppercase()
+                val banUntilMs = userSnap.getTimestamp("banUntil")?.toDate()?.time
+                val effectivelyBanned = isBanned && (banType != "TEMPORARY" || banUntilMs == null || nowMs < banUntilMs)
+                if (effectivelyBanned) {
+                    throw IllegalStateException("Banned accounts cannot request withdrawals. Contact Staff/Admin.")
+                }
                 val currentWin = userSnap.getLong("winningBalance") ?: 0L
                 if (currentWin < amount) {
                     throw IllegalStateException("Insufficient Winning Balance (₹$currentWin).")
@@ -722,6 +788,7 @@ class ArenaRepository(
                         "type" to "WITHDRAWAL",
                         "amount" to amount,
                         "status" to "PENDING",
+                        "paymentMethod" to "ESEWA",
                         "esewaId" to cleanId.take(100),
                         "esewaName" to cleanName.take(80),
                         "note" to "eSewa Withdrawal to $cleanName ($cleanId)".take(300),
@@ -2682,17 +2749,28 @@ class ArenaRepository(
             val uid = requireUserId()
             val cleanEsewaId = config.esewaId.trim().ifBlank { "9800000000" }.take(100)
             val cleanEsewaName = config.esewaAccountName.trim().ifBlank { "Fire8 Esports" }.take(80)
+            val safeMinDep = config.minDeposit.coerceIn(1L, 100000L)
+            val safeMaxDep = maxOf(safeMinDep, config.maxDeposit.coerceIn(1L, 500000L))
+            val safeMinWdr = config.minWithdrawal.coerceIn(1L, 100000L)
+            val safeMaxWdr = maxOf(safeMinWdr, config.maxWithdrawal.coerceIn(1L, 500000L))
             val payload = mapOf(
                 "perKillReward" to config.perKillReward.coerceIn(0L, 10000L),
                 "commissionPercent" to config.commissionPercent.coerceIn(0L, 50L),
-                "minDeposit" to config.minDeposit.coerceIn(1L, 100000L),
-                "minWithdrawal" to config.minWithdrawal.coerceIn(1L, 100000L),
+                "minDeposit" to safeMinDep,
+                "maxDeposit" to safeMaxDep,
+                "minWithdrawal" to safeMinWdr,
+                "maxWithdrawal" to safeMaxWdr,
+                "dailyWithdrawalLimit" to config.dailyWithdrawalLimit.coerceIn(1L, 20L),
                 "referralBonus" to config.referralBonus.coerceIn(0L, 1000L),
                 "upiId" to cleanEsewaId,
                 "upiDisplayName" to cleanEsewaName,
                 "esewaId" to cleanEsewaId,
                 "esewaAccountName" to cleanEsewaName,
                 "esewaQrBase64" to config.esewaQrBase64.take(350000),
+                "bankName" to config.bankName.trim().take(80),
+                "bankAccountName" to config.bankAccountName.trim().take(80),
+                "bankAccountNumber" to config.bankAccountNumber.trim().take(60),
+                "bankBranch" to config.bankBranch.trim().take(80),
                 "supportEmail" to config.supportEmail.trim().ifBlank { AppConfig.DEFAULT_SUPPORT_EMAIL }.take(150),
                 "announcement" to config.announcement.trim().take(500),
                 "fairPlayPolicy" to config.fairPlayPolicy.trim().take(4000),

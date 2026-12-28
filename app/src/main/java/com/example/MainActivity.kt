@@ -896,7 +896,7 @@ private fun ArenaShell(
                             appConfig = appConfig,
                             transactionsState = userTransactionsState,
                             isBusy = isBusy,
-                            onDeposit = { amount, txnRef, senderEsewaId, senderName, proofBase64 ->
+                            onDeposit = { amount, txnRef, senderEsewaId, senderName, proofBase64, paymentMethod ->
                                 if (profile != null) {
                                     vm.submitDeposit(
                                         profile = profile,
@@ -905,7 +905,9 @@ private fun ArenaShell(
                                         senderEsewaId = senderEsewaId,
                                         senderName = senderName,
                                         minDeposit = appConfig.minDeposit,
-                                        proofScreenshotBase64 = proofBase64
+                                        proofScreenshotBase64 = proofBase64,
+                                        maxDeposit = appConfig.effectiveMaxDeposit,
+                                        paymentMethod = paymentMethod
                                     )
                                 } else {
                                     vm.retryEnsureProfile()
@@ -919,7 +921,9 @@ private fun ArenaShell(
                                         amount = amount,
                                         esewaId = esewaId,
                                         esewaName = esewaName,
-                                        minWithdrawal = appConfig.minWithdrawal
+                                        minWithdrawal = appConfig.minWithdrawal,
+                                        maxWithdrawal = appConfig.effectiveMaxWithdrawal,
+                                        dailyWithdrawalLimit = appConfig.effectiveDailyWithdrawalLimit
                                     )
                                 } else {
                                     vm.retryEnsureProfile()

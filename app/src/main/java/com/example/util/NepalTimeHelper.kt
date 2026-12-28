@@ -144,4 +144,16 @@ object NepalTimeHelper {
             }
         }
     }
+
+    /**
+     * Returns true when [timestampMillis] falls on the same calendar day as [nowMillis]
+     * in Nepal Standard Time (Asia/Kathmandu, UTC+5:45).
+     */
+    fun isSameNepalDay(timestampMillis: Long, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val tz = nepalTimeZone
+        val a = Calendar.getInstance(tz).apply { timeInMillis = timestampMillis }
+        val b = Calendar.getInstance(tz).apply { timeInMillis = nowMillis }
+        return a.get(Calendar.YEAR) == b.get(Calendar.YEAR) &&
+            a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
+    }
 }

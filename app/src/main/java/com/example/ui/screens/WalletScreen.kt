@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -92,13 +93,15 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.WarningYellow
 
+import com.example.util.NepalTimeHelper
+
 @Composable
 fun WalletScreen(
     profile: UserProfile?,
     appConfig: AppConfig,
     transactionsState: UiState<List<WalletTransaction>>,
     isBusy: Boolean,
-    onDeposit: (amount: Long, txnRef: String, senderEsewaId: String, senderName: String, proofScreenshotBase64: String) -> Unit,
+    onDeposit: (amount: Long, txnRef: String, senderEsewaId: String, senderName: String, proofScreenshotBase64: String, paymentMethod: String) -> Unit,
     onWithdraw: (amount: Long, esewaId: String, esewaName: String) -> Unit,
     onShowMessage: (String) -> Unit,
     profileError: String? = null,
@@ -108,6 +111,18 @@ fun WalletScreen(
     var showWithdrawDialog by remember { mutableStateOf(false) }
     var zoomedProof by remember { mutableStateOf<Pair<WalletTransaction, ImageBitmap>?>(null) }
 
+    val dailyLimit = appConfig.effectiveDailyWithdrawalLimit
+    val todayWithdrawalsUsed = remember(transactionsState) {
+        val list = (transactionsState as? UiState.Success)?.data.orEmpty()
+        val nowMs = System.currentTimeMillis()
+        list.count { tx ->
+            tx.parsedType == TransactionType.WITHDRAWAL &&
+                tx.parsedStatus != TransactionStatus.REJECTED &&
+                tx.createdAt?.toDate()?.time?.let { NepalTimeHelper.isSameNepalDay(it, nowMs) } == true
+        }
+    }
+    val dailyLimitReached = todayWithdrawalsUsed >= dailyLimit
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -116,7 +131,7 @@ fun WalletScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text("ESEWA WALLET", style = MaterialTheme.typography.headlineMedium, color = SolarAmber)
+            Text("WALLET", style = MaterialTheme.typography.headlineMedium, color = SolarAmber)
         }
 
         if (profile == null) {
@@ -260,7 +275,7 @@ fun WalletScreen(
             }
         }
 
-        // Info Rules Strip
+        // Info Rules Strip with Deposit/Withdrawal Limits & Live Daily Counter
         item {
             Surface(
                 color = CarbonSurface,
@@ -268,14 +283,47 @@ fun WalletScreen(
                 border = BorderStroke(1.dp, BorderSteel),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "DAILY WITHDRAWAL LIMIT",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                        Surface(
+                            color = (if (dailyLimitReached) CrimsonFire else EmeraldWin).copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                (if (dailyLimitReached) CrimsonFire else EmeraldWin).copy(alpha = 0.6f)
+                            ),
+                            modifier = Modifier.testTag("wallet_daily_withdraw_badge")
+                        ) {
+                            Text(
+                                text = "Today: $todayWithdrawalsUsed / $dailyLimit",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (dailyLimitReached) CrimsonFire else EmeraldWin,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                     Text(
-                        "Min Deposit: ₹${appConfig.minDeposit} • Min Withdrawal: ₹${appConfig.minWithdrawal}",
+                        text = "Deposit: ₹${appConfig.minDeposit}–₹${appConfig.effectiveMaxDeposit} (eSewa / Bank Transfer)",
                         style = MaterialTheme.typography.labelMedium,
                         color = SolarGold
                     )
                     Text(
-                        "Deposit via eSewa QR (${appConfig.effectiveEsewaId}) & submit your Transaction Ref. Withdraw Winning Cash directly to your eSewa ID & Name!",
+                        text = "Withdraw: ₹${appConfig.minWithdrawal}–₹${appConfig.effectiveMaxWithdrawal} (eSewa only • max $dailyLimit/day NPT)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TacticalCyan
+                    )
+                    Text(
+                        text = "Deposit via eSewa QR or Bank Transfer with screenshot proof. Withdrawals are processed to eSewa ID only (no bank withdrawal).",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -341,8 +389,8 @@ fun WalletScreen(
             isBusy = isBusy,
             onShowMessage = onShowMessage,
             onDismiss = { showDepositDialog = false },
-            onSubmit = { amount, txnRef, senderEsewaId, senderName, proofBase64 ->
-                onDeposit(amount, txnRef, senderEsewaId, senderName, proofBase64)
+            onSubmit = { amount, txnRef, senderEsewaId, senderName, proofBase64, paymentMethod ->
+                onDeposit(amount, txnRef, senderEsewaId, senderName, proofBase64, paymentMethod)
                 showDepositDialog = false
             }
         )
@@ -352,6 +400,9 @@ fun WalletScreen(
         WithdrawEsewaDialog(
             profile = profile,
             minWithdrawal = appConfig.minWithdrawal,
+            maxWithdrawal = appConfig.effectiveMaxWithdrawal,
+            dailyLimit = dailyLimit,
+            todayWithdrawalsUsed = todayWithdrawalsUsed,
             isBusy = isBusy,
             onDismiss = { showWithdrawDialog = false },
             onSubmit = { amount, esewaId, esewaName ->
@@ -403,14 +454,27 @@ private fun TransactionCard(
                     }
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(tx.parsedType.label, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(tx.parsedType.label, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                        if (tx.parsedType == TransactionType.DEPOSIT) {
+                            StatusBadge(
+                                text = if (tx.isBankTransfer) "BANK" else "ESEWA",
+                                color = if (tx.isBankTransfer) SolarGold else TacticalCyan
+                            )
+                        }
+                    }
                     Text(tx.note, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     if (!tx.utrNumber.isNullOrBlank()) {
-                        Text("eSewa Ref: ${tx.utrNumber}", style = MaterialTheme.typography.labelSmall, color = TacticalCyan)
+                        val refLabel = if (tx.isBankTransfer) "Bank Ref" else "eSewa Ref"
+                        Text("$refLabel: ${tx.utrNumber}", style = MaterialTheme.typography.labelSmall, color = TacticalCyan)
                     }
                     if (!tx.effectiveEsewaId.isNullOrBlank()) {
                         val namePart = tx.esewaName?.takeIf { it.isNotBlank() }?.let { " • $it" } ?: ""
-                        Text("eSewa ID: ${tx.effectiveEsewaId}$namePart", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                        val idLabel = if (tx.isBankTransfer) "Sender A/C" else "eSewa ID"
+                        Text("$idLabel: ${tx.effectiveEsewaId}$namePart", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                     }
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -443,10 +507,14 @@ private fun DepositEsewaDialog(
     isBusy: Boolean,
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit,
-    onSubmit: (amount: Long, txnRef: String, senderEsewaId: String, senderName: String, proofBase64: String) -> Unit
+    onSubmit: (amount: Long, txnRef: String, senderEsewaId: String, senderName: String, proofBase64: String, paymentMethod: String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val maxDeposit = appConfig.effectiveMaxDeposit
+    var selectedMethod by remember { mutableStateOf("ESEWA") }
+    val isBank = selectedMethod == "BANK"
+
     var amountText by remember { mutableStateOf(appConfig.minDeposit.toString()) }
     var txnRefText by remember { mutableStateOf("") }
     var senderEsewaId by remember { mutableStateOf("") }
@@ -456,9 +524,9 @@ private fun DepositEsewaDialog(
     var validationError by remember { mutableStateOf<String?>(null) }
     val amount = amountText.toLongOrNull() ?: 0L
     val proofBmp = remember(proofBase64) { decodeQrBase64(proofBase64) }
-    val presets = remember(appConfig.minDeposit) {
-        listOf(appConfig.minDeposit, 100L, 250L, 500L)
-            .filter { it >= appConfig.minDeposit }
+    val presets = remember(appConfig.minDeposit, maxDeposit) {
+        listOf(appConfig.minDeposit, 100L, 250L, 500L, 1000L)
+            .filter { it in appConfig.minDeposit..maxDeposit }
             .distinct()
             .sorted()
     }
@@ -476,29 +544,130 @@ private fun DepositEsewaDialog(
                 proofBase64 = encoded
                 validationError = null
             } else {
-                validationError = "Could not load payment proof image. Please pick a clear eSewa screenshot."
+                validationError = "Could not load payment proof image. Please pick a clear payment screenshot."
             }
         }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Deposit via eSewa Wallet", style = MaterialTheme.typography.headlineSmall) },
+        title = {
+            Text(
+                if (isBank) "Deposit via Bank Transfer" else "Deposit via eSewa Wallet",
+                style = MaterialTheme.typography.headlineSmall
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                EsewaQrCard(
-                    esewaId = appConfig.effectiveEsewaId,
-                    esewaName = appConfig.effectiveEsewaName,
-                    qrBase64 = appConfig.esewaQrBase64
-                )
-                CopyableCredentialRow(
-                    label = "eSewa ID (${appConfig.effectiveEsewaName})",
-                    value = appConfig.effectiveEsewaId,
-                    onCopied = onShowMessage
-                )
+                // Method Toggle: eSewa | Bank Transfer (Deposit ONLY)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = !isBank,
+                        onClick = {
+                            selectedMethod = "ESEWA"
+                            validationError = null
+                        },
+                        label = { Text("eSewa QR", fontWeight = FontWeight.Bold) },
+                        leadingIcon = { Icon(Icons.Default.AccountBalanceWallet, null, modifier = Modifier.size(16.dp)) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("deposit_method_esewa")
+                    )
+                    FilterChip(
+                        selected = isBank,
+                        onClick = {
+                            selectedMethod = "BANK"
+                            validationError = null
+                        },
+                        label = { Text("Bank Transfer", fontWeight = FontWeight.Bold) },
+                        leadingIcon = { Icon(Icons.Default.AccountBalance, null, modifier = Modifier.size(16.dp)) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("deposit_method_bank")
+                    )
+                }
+
+                if (isBank) {
+                    if (appConfig.hasBankDepositConfigured) {
+                        Surface(
+                            color = CarbonSurface,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, SolarGold.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("bank_deposit_details_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Bank Transfer Details (Deposit Only)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = SolarGold
+                                )
+                                CopyableCredentialRow(
+                                    label = "Bank Name",
+                                    value = appConfig.bankName,
+                                    onCopied = onShowMessage
+                                )
+                                if (appConfig.bankAccountName.isNotBlank()) {
+                                    CopyableCredentialRow(
+                                        label = "Account Holder",
+                                        value = appConfig.bankAccountName,
+                                        onCopied = onShowMessage
+                                    )
+                                }
+                                CopyableCredentialRow(
+                                    label = "Account Number",
+                                    value = appConfig.bankAccountNumber,
+                                    onCopied = onShowMessage
+                                )
+                                if (appConfig.bankBranch.isNotBlank()) {
+                                    Text(
+                                        text = "Branch: ${appConfig.bankBranch}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Surface(
+                            color = WarningYellow.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, WarningYellow.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("bank_deposit_not_configured_banner")
+                        ) {
+                            Text(
+                                text = "Bank Transfer details are not configured by Admin yet. Please use eSewa QR or try again later.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = WarningYellow,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                } else {
+                    EsewaQrCard(
+                        esewaId = appConfig.effectiveEsewaId,
+                        esewaName = appConfig.effectiveEsewaName,
+                        qrBase64 = appConfig.esewaQrBase64
+                    )
+                    CopyableCredentialRow(
+                        label = "eSewa ID (${appConfig.effectiveEsewaName})",
+                        value = appConfig.effectiveEsewaId,
+                        onCopied = onShowMessage
+                    )
+                }
+
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     presets.forEach { preset ->
                         FilterChip(
@@ -514,12 +683,12 @@ private fun DepositEsewaDialog(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = {
-                        if (it.all { ch -> ch.isDigit() } && it.length <= 6) {
+                        if (it.all { ch -> ch.isDigit() } && it.length <= 7) {
                             amountText = it
                             validationError = null
                         }
                     },
-                    label = { Text("Amount (Min ₹${appConfig.minDeposit})") },
+                    label = { Text("Amount (₹${appConfig.minDeposit} – ₹$maxDeposit)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("deposit_amount_input")
@@ -532,23 +701,23 @@ private fun DepositEsewaDialog(
                             validationError = null
                         }
                     },
-                    label = { Text("eSewa Transaction Ref / Code *") },
-                    placeholder = { Text("e.g. 0A7X9K2") },
+                    label = { Text(if (isBank) "Bank Reference / Receipt ID *" else "eSewa Transaction Ref / Code *") },
+                    placeholder = { Text(if (isBank) "e.g. TXN20261228" else "e.g. 0A7X9K2") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("deposit_utr_input")
                 )
                 OutlinedTextField(
                     value = senderEsewaId,
                     onValueChange = { if (it.length <= 80) senderEsewaId = it },
-                    label = { Text("Your eSewa ID (Optional)") },
-                    placeholder = { Text("e.g. 98XXXXXXXX") },
+                    label = { Text(if (isBank) "Your Bank / Account No (Optional)" else "Your eSewa ID (Optional)") },
+                    placeholder = { Text(if (isBank) "e.g. Nabil / 012345..." else "e.g. 98XXXXXXXX") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = senderName,
                     onValueChange = { if (it.length <= 80) senderName = it },
-                    label = { Text("Your eSewa Name (Optional)") },
+                    label = { Text(if (isBank) "Sender Account Name (Optional)" else "Your eSewa Name (Optional)") },
                     placeholder = { Text("e.g. Aarav Sharma") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -646,18 +815,26 @@ private fun DepositEsewaDialog(
             Button(
                 onClick = {
                     val err = when {
+                        isBank && !appConfig.hasBankDepositConfigured ->
+                            "Bank Transfer is not configured yet. Please use eSewa QR."
                         amount < appConfig.minDeposit ->
                             "Minimum deposit is ₹${appConfig.minDeposit}."
+                        amount > maxDeposit ->
+                            "Maximum deposit is ₹$maxDeposit per request."
                         txnRefText.trim().length < 4 ->
-                            "Enter a valid eSewa Transaction Ref / Code (min 4 characters)."
+                            if (isBank) {
+                                "Enter a valid Bank Reference / Receipt ID (min 4 characters)."
+                            } else {
+                                "Enter a valid eSewa Transaction Ref / Code (min 4 characters)."
+                            }
                         proofBase64.isBlank() ->
-                            "Please upload your eSewa payment proof screenshot before submitting."
+                            "Please upload your payment proof screenshot before submitting."
                         else -> null
                     }
                     if (err != null) {
                         validationError = err
                     } else {
-                        onSubmit(amount, txnRefText, senderEsewaId, senderName, proofBase64)
+                        onSubmit(amount, txnRefText, senderEsewaId, senderName, proofBase64, selectedMethod)
                     }
                 },
                 enabled = !isBusy && !isEncodingProof,
@@ -678,12 +855,17 @@ private fun DepositEsewaDialog(
 private fun WithdrawEsewaDialog(
     profile: UserProfile,
     minWithdrawal: Long,
+    maxWithdrawal: Long,
+    dailyLimit: Long,
+    todayWithdrawalsUsed: Int,
     isBusy: Boolean,
     onDismiss: () -> Unit,
     onSubmit: (amount: Long, esewaId: String, esewaName: String) -> Unit
 ) {
-    val initialAmount = remember(profile.winningBalance, minWithdrawal) {
-        if (profile.winningBalance >= minWithdrawal) minWithdrawal.toString()
+    val maxAllowed = minOf(profile.winningBalance, maxWithdrawal).coerceAtLeast(0L)
+    val dailyLimitReached = todayWithdrawalsUsed >= dailyLimit
+    val initialAmount = remember(profile.winningBalance, minWithdrawal, maxWithdrawal) {
+        if (profile.winningBalance >= minWithdrawal) minOf(minWithdrawal, maxWithdrawal).toString()
         else profile.winningBalance.toString()
     }
     var amountText by remember { mutableStateOf(initialAmount) }
@@ -705,7 +887,7 @@ private fun WithdrawEsewaDialog(
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(
                         1.dp,
-                        (if (profile.winningBalance >= minWithdrawal) EmeraldWin else WarningYellow).copy(alpha = 0.5f)
+                        (if (dailyLimitReached) CrimsonFire else if (profile.winningBalance >= minWithdrawal) EmeraldWin else WarningYellow).copy(alpha = 0.55f)
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -715,7 +897,25 @@ private fun WithdrawEsewaDialog(
                             style = MaterialTheme.typography.titleSmall,
                             color = if (profile.winningBalance >= minWithdrawal) EmeraldWin else WarningYellow
                         )
-                        if (profile.winningBalance < minWithdrawal) {
+                        Text(
+                            "Today: $todayWithdrawalsUsed / $dailyLimit withdrawals used (NPT)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (dailyLimitReached) CrimsonFire else TacticalCyan,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("withdraw_daily_limit_text")
+                        )
+                        Text(
+                            "Per request: ₹$minWithdrawal – ₹$maxWithdrawal • eSewa ID only (Bank withdrawal disabled)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                        if (dailyLimitReached) {
+                            Text(
+                                "Daily limit reached ($dailyLimit/$dailyLimit). You can withdraw again tomorrow (Nepal Time).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CrimsonFire
+                            )
+                        } else if (profile.winningBalance < minWithdrawal) {
                             Text(
                                 "Minimum withdrawal is ₹$minWithdrawal from Winning Cash (Play Cash ₹${profile.walletBalance} is for match entries only).",
                                 style = MaterialTheme.typography.labelSmall,
@@ -724,7 +924,7 @@ private fun WithdrawEsewaDialog(
                         }
                     }
                 }
-                if (profile.winningBalance > 0L) {
+                if (profile.winningBalance > 0L && !dailyLimitReached) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (profile.winningBalance >= minWithdrawal) {
                             FilterChip(
@@ -736,27 +936,30 @@ private fun WithdrawEsewaDialog(
                                 label = { Text("Min ₹$minWithdrawal") }
                             )
                         }
-                        FilterChip(
-                            selected = amount == profile.winningBalance,
-                            onClick = {
-                                amountText = profile.winningBalance.toString()
-                                validationError = null
-                            },
-                            label = { Text("Max ₹${profile.winningBalance}") }
-                        )
+                        if (maxAllowed > 0L) {
+                            FilterChip(
+                                selected = amount == maxAllowed,
+                                onClick = {
+                                    amountText = maxAllowed.toString()
+                                    validationError = null
+                                },
+                                label = { Text("Max ₹$maxAllowed") }
+                            )
+                        }
                     }
                 }
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = {
-                        if (it.all { ch -> ch.isDigit() } && it.length <= 6) {
+                        if (it.all { ch -> ch.isDigit() } && it.length <= 7) {
                             amountText = it
                             validationError = null
                         }
                     },
-                    label = { Text("Amount (Min ₹$minWithdrawal)") },
+                    label = { Text("Amount (₹$minWithdrawal – ₹$maxWithdrawal)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
+                    enabled = !dailyLimitReached,
                     modifier = Modifier.fillMaxWidth().testTag("withdraw_amount_input")
                 )
                 OutlinedTextField(
@@ -770,6 +973,7 @@ private fun WithdrawEsewaDialog(
                     label = { Text("eSewa ID *") },
                     placeholder = { Text("e.g. 98XXXXXXXX or email") },
                     singleLine = true,
+                    enabled = !dailyLimitReached,
                     modifier = Modifier.fillMaxWidth().testTag("withdraw_esewa_id_input")
                 )
                 OutlinedTextField(
@@ -783,6 +987,7 @@ private fun WithdrawEsewaDialog(
                     label = { Text("Account Holder Name *") },
                     placeholder = { Text("eSewa Account Holder Name") },
                     singleLine = true,
+                    enabled = !dailyLimitReached,
                     modifier = Modifier.fillMaxWidth().testTag("withdraw_esewa_name_input")
                 )
                 validationError?.let { msg ->
@@ -815,10 +1020,14 @@ private fun WithdrawEsewaDialog(
                     val err = when {
                         profile.isEffectivelyBanned() ->
                             "Banned accounts cannot request withdrawals. Contact Staff/Admin."
+                        dailyLimitReached ->
+                            "Daily withdrawal limit reached ($dailyLimit/$dailyLimit today). Try again tomorrow (NPT)."
                         profile.winningBalance < minWithdrawal ->
                             "You need at least ₹$minWithdrawal in Winning Cash to withdraw (available: ₹${profile.winningBalance})."
                         amount < minWithdrawal ->
                             "Minimum withdrawal is ₹$minWithdrawal."
+                        amount > maxWithdrawal ->
+                            "Maximum withdrawal is ₹$maxWithdrawal per request."
                         amount > profile.winningBalance ->
                             "Insufficient Winning Cash (available: ₹${profile.winningBalance})."
                         esewaId.trim().length < 4 ->
@@ -833,11 +1042,11 @@ private fun WithdrawEsewaDialog(
                         onSubmit(amount, esewaId, esewaName)
                     }
                 },
-                enabled = !isBusy,
+                enabled = !isBusy && !dailyLimitReached,
                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldWin, contentColor = ObsidianBg),
                 modifier = Modifier.testTag("submit_withdraw_button")
             ) {
-                Text("Request Withdrawal", fontWeight = FontWeight.Bold)
+                Text(if (dailyLimitReached) "Daily Limit Reached" else "Request Withdrawal", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

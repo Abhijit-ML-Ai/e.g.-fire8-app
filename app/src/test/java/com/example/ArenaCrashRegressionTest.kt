@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -232,7 +233,7 @@ class ArenaCrashRegressionTest {
                     appConfig = AppConfig(),
                     transactionsState = UiState.Success(txs),
                     isBusy = false,
-                    onDeposit = { _, _, _, _, _ -> },
+                    onDeposit = { _, _, _, _, _, _ -> },
                     onWithdraw = { _, _, _ -> },
                     onShowMessage = {}
                 )
@@ -446,7 +447,7 @@ class ArenaCrashRegressionTest {
                     appConfig = AppConfig(minDeposit = 30L, minWithdrawal = 200L),
                     transactionsState = UiState.Success(emptyList()),
                     isBusy = false,
-                    onDeposit = { amt, ref, _, _, _ ->
+                    onDeposit = { amt, ref, _, _, _, _ ->
                         depositedAmount = amt
                         depositedRef = ref
                     },
@@ -1631,6 +1632,91 @@ class ArenaCrashRegressionTest {
         composeRule.onNodeWithTag("filter_all_modes").assertExists().performClick()
         composeRule.onNodeWithTag("filter_full_map").assertExists().performClick()
         composeRule.onNodeWithTag("filter_clash_squad").assertExists().performClick()
+    }
+
+    @Test
+    fun `WalletScreen enforces deposit limits, bank deposit-only option, and daily 2 withdrawal cap`() {
+        val now = System.currentTimeMillis()
+        val nowTs = com.google.firebase.Timestamp(java.util.Date(now))
+        val txs = listOf(
+            WalletTransaction(id = "w1", userId = "user_1", type = "WITHDRAWAL", amount = 200L, status = "PENDING", createdAt = nowTs),
+            WalletTransaction(id = "w2", userId = "user_1", type = "WITHDRAWAL", amount = 300L, status = "APPROVED", createdAt = nowTs)
+        )
+        val config = AppConfig(
+            minDeposit = 30L,
+            maxDeposit = 5000L,
+            minWithdrawal = 200L,
+            maxWithdrawal = 4000L,
+            dailyWithdrawalLimit = 2L,
+            bankName = "Nabil Bank",
+            bankAccountName = "Fire8 Esports",
+            bankAccountNumber = "012345678901"
+        )
+        composeRule.setContent {
+            LigaArenaTheme {
+                WalletScreen(
+                    profile = sampleProfile().copy(winningBalance = 1500L),
+                    appConfig = config,
+                    transactionsState = UiState.Success(txs),
+                    isBusy = false,
+                    onDeposit = { _, _, _, _, _, _ -> },
+                    onWithdraw = { _, _, _ -> },
+                    onShowMessage = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Daily limit badge shows 2 / 2
+        composeRule.onNodeWithTag("wallet_daily_withdraw_badge").assertExists()
+        composeRule.onNodeWithText("Today: 2 / 2", substring = true).assertExists()
+
+        // Deposit dialog has eSewa and Bank Transfer options and shows configured bank details
+        composeRule.onNodeWithTag("deposit_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("deposit_method_esewa").assertExists()
+        composeRule.onNodeWithTag("deposit_method_bank").assertExists().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("bank_deposit_details_card").assertExists()
+        // Exceeding maxDeposit fails validation cleanly
+        composeRule.onNodeWithTag("deposit_amount_input").performTextReplacement("6000")
+        composeRule.onNodeWithTag("deposit_utr_input").performTextInput("BNK123456")
+        composeRule.onNodeWithTag("submit_deposit_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("deposit_validation_error").assertExists()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForIdle()
+
+        // Withdraw dialog is strictly eSewa ONLY (no Bank option) and blocks when 2/2 used today
+        composeRule.onNodeWithTag("withdraw_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("withdraw_daily_limit_text").assertExists()
+        composeRule.onNodeWithTag("deposit_method_bank").assertDoesNotExist()
+        composeRule.onNodeWithText("eSewa ID only (Bank withdrawal disabled)", substring = true).assertExists()
+        composeRule.onNodeWithTag("submit_withdraw_button").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `NepalTimeHelper isSameNepalDay respects UTC plus 0545 midnight boundary`() {
+        val tz = com.example.util.NepalTimeHelper.nepalTimeZone
+        val cal1 = java.util.Calendar.getInstance(tz).apply {
+            set(2026, java.util.Calendar.DECEMBER, 28, 23, 50, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val calSameDay = java.util.Calendar.getInstance(tz).apply {
+            set(2026, java.util.Calendar.DECEMBER, 28, 0, 5, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val calNextDay = java.util.Calendar.getInstance(tz).apply {
+            set(2026, java.util.Calendar.DECEMBER, 29, 0, 5, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        org.junit.Assert.assertTrue(
+            com.example.util.NepalTimeHelper.isSameNepalDay(calSameDay.timeInMillis, cal1.timeInMillis)
+        )
+        org.junit.Assert.assertFalse(
+            com.example.util.NepalTimeHelper.isSameNepalDay(calNextDay.timeInMillis, cal1.timeInMillis)
+        )
     }
 }
 

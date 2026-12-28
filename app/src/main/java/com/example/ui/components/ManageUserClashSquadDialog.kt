@@ -262,32 +262,79 @@ fun ManageUserClashSquadDialog(
                     FilterChip(
                         selected = showGunList,
                         onClick = { showGunList = !showGunList },
-                        label = { Text(if (showGunList) "Hide Guns" else "Pick Individual Guns") }
+                        label = {
+                            Text(
+                                text = if (showGunList) "Hide Guns" else "Pick Individual Guns",
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = TacticalCyan.copy(alpha = 0.14f),
+                            labelColor = TacticalCyan,
+                            selectedContainerColor = SolarAmber.copy(alpha = 0.24f),
+                            selectedLabelColor = SolarAmber
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = showGunList,
+                            borderColor = TacticalCyan.copy(alpha = 0.85f),
+                            selectedBorderColor = SolarAmber,
+                            borderWidth = 1.2.dp,
+                            selectedBorderWidth = 1.5.dp
+                        ),
+                        modifier = Modifier.testTag("manage_cs_pick_individual_guns_button")
                     )
                 }
 
                 if (showGunList) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    Surface(
+                        color = CarbonSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        FreeFireWeapons.ALL_GUNS.forEach { gun ->
-                            val isSelected = allGuns || selectedGuns.contains(gun)
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    val updated = if (allGuns) {
-                                        FreeFireWeapons.ALL_GUNS.toMutableSet().apply { remove(gun) }
-                                    } else {
-                                        selectedGuns.toMutableSet().apply {
-                                            if (contains(gun)) remove(gun) else add(gun)
+                        FlowRow(
+                            modifier = Modifier.padding(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FreeFireWeapons.ALL_GUNS.forEach { gun ->
+                                val isSelected = allGuns || selectedGuns.contains(gun)
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        val updated = if (allGuns) {
+                                            FreeFireWeapons.ALL_GUNS.toMutableSet().apply { remove(gun) }
+                                        } else {
+                                            selectedGuns.toMutableSet().apply {
+                                                if (contains(gun)) remove(gun) else add(gun)
+                                            }
                                         }
-                                    }
-                                    allGuns = updated.size == FreeFireWeapons.ALL_GUNS.size
-                                    selectedGuns = updated
-                                },
-                                label = { Text(gun, style = MaterialTheme.typography.labelSmall) }
-                            )
+                                        allGuns = updated.size == FreeFireWeapons.ALL_GUNS.size
+                                        selectedGuns = updated
+                                    },
+                                    label = {
+                                        Text(
+                                            text = gun,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = ObsidianBg,
+                                        labelColor = TextSecondary,
+                                        selectedContainerColor = SolarAmber.copy(alpha = 0.24f),
+                                        selectedLabelColor = SolarAmber
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = isSelected,
+                                        borderColor = BorderSteel,
+                                        selectedBorderColor = SolarAmber,
+                                        selectedBorderWidth = 1.5.dp
+                                    )
+                                )
+                            }
                         }
                     }
                 }

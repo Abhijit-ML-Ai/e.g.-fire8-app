@@ -27,6 +27,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -426,11 +427,18 @@ private fun EconomicsConfigTab(
     var perKill by remember(appConfig) { mutableStateOf(appConfig.perKillReward.toString()) }
     var commission by remember(appConfig) { mutableStateOf(appConfig.commissionPercent.toString()) }
     var minDeposit by remember(appConfig) { mutableStateOf(appConfig.minDeposit.toString()) }
+    var maxDeposit by remember(appConfig) { mutableStateOf(appConfig.effectiveMaxDeposit.toString()) }
     var minWithdraw by remember(appConfig) { mutableStateOf(appConfig.minWithdrawal.toString()) }
+    var maxWithdraw by remember(appConfig) { mutableStateOf(appConfig.effectiveMaxWithdrawal.toString()) }
+    var dailyWithdrawLimit by remember(appConfig) { mutableStateOf(appConfig.effectiveDailyWithdrawalLimit.toString()) }
     var referralBonus by remember(appConfig) { mutableStateOf(appConfig.referralBonus.toString()) }
     var esewaId by remember(appConfig) { mutableStateOf(appConfig.effectiveEsewaId) }
     var esewaName by remember(appConfig) { mutableStateOf(appConfig.effectiveEsewaName) }
     var esewaQrBase64 by remember(appConfig) { mutableStateOf(appConfig.esewaQrBase64) }
+    var bankName by remember(appConfig) { mutableStateOf(appConfig.bankName) }
+    var bankAccountName by remember(appConfig) { mutableStateOf(appConfig.bankAccountName) }
+    var bankAccountNumber by remember(appConfig) { mutableStateOf(appConfig.bankAccountNumber) }
+    var bankBranch by remember(appConfig) { mutableStateOf(appConfig.bankBranch) }
     var qrError by remember { mutableStateOf<String?>(null) }
     var supportEmail by remember(appConfig) {
         mutableStateOf(appConfig.supportEmail.ifBlank { AppConfig.DEFAULT_SUPPORT_EMAIL })
@@ -498,6 +506,16 @@ private fun EconomicsConfigTab(
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
+                            value = maxDeposit,
+                            onValueChange = { if (it.all { c -> c.isDigit() }) maxDeposit = it },
+                            label = { Text("Max Deposit (₹)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("admin_max_deposit_input")
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
                             value = minWithdraw,
                             onValueChange = { if (it.all { c -> c.isDigit() }) minWithdraw = it },
                             label = { Text("Min Withdraw (₹)") },
@@ -505,7 +523,24 @@ private fun EconomicsConfigTab(
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
+                        OutlinedTextField(
+                            value = maxWithdraw,
+                            onValueChange = { if (it.all { c -> c.isDigit() }) maxWithdraw = it },
+                            label = { Text("Max Withdraw (₹)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("admin_max_withdraw_input")
+                        )
                     }
+                    OutlinedTextField(
+                        value = dailyWithdrawLimit,
+                        onValueChange = { if (it.all { c -> c.isDigit() } && it.length <= 2) dailyWithdrawLimit = it },
+                        label = { Text("Daily Withdrawals per User (Default: 2)") },
+                        supportingText = { Text("Counted per day in Nepal Time (NPT) • Withdraw is eSewa only") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_daily_withdraw_limit_input")
+                    )
                     OutlinedTextField(
                         value = referralBonus,
                         onValueChange = { if (it.all { c -> c.isDigit() }) referralBonus = it },
@@ -576,6 +611,46 @@ private fun EconomicsConfigTab(
                         Text(msg, style = MaterialTheme.typography.bodySmall, color = CrimsonFire)
                     }
 
+                    HorizontalDivider(color = BorderSteel)
+                    Text(
+                        text = "Bank Transfer Details (Deposit Only)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = SolarGold
+                    )
+                    Text(
+                        text = "Shown to users only when depositing via Bank Transfer. Withdrawals remain eSewa only.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                    OutlinedTextField(
+                        value = bankName,
+                        onValueChange = { if (it.length <= 80) bankName = it },
+                        label = { Text("Bank Name (e.g. Nabil Bank)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_bank_name_input")
+                    )
+                    OutlinedTextField(
+                        value = bankAccountName,
+                        onValueChange = { if (it.length <= 80) bankAccountName = it },
+                        label = { Text("Account Holder Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_bank_holder_input")
+                    )
+                    OutlinedTextField(
+                        value = bankAccountNumber,
+                        onValueChange = { if (it.length <= 60) bankAccountNumber = it },
+                        label = { Text("Account Number") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_bank_account_input")
+                    )
+                    OutlinedTextField(
+                        value = bankBranch,
+                        onValueChange = { if (it.length <= 80) bankBranch = it },
+                        label = { Text("Branch (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_bank_branch_input")
+                    )
+
                     OutlinedTextField(
                         value = supportEmail,
                         onValueChange = { if (it.length <= 150) supportEmail = it },
@@ -590,16 +665,27 @@ private fun EconomicsConfigTab(
                         onClick = {
                             val cleanId = esewaId.trim().ifBlank { "9800000000" }
                             val cleanName = esewaName.trim().ifBlank { "Fire8 Esports" }
+                            val safeMinDep = (minDeposit.toLongOrNull() ?: 30L).coerceIn(1L, 100000L)
+                            val safeMaxDep = maxOf(safeMinDep, (maxDeposit.toLongOrNull() ?: 10000L).coerceIn(1L, 500000L))
+                            val safeMinWdr = (minWithdraw.toLongOrNull() ?: 200L).coerceIn(1L, 100000L)
+                            val safeMaxWdr = maxOf(safeMinWdr, (maxWithdraw.toLongOrNull() ?: 10000L).coerceIn(1L, 500000L))
                             onSaveConfig(
                                 appConfig.copy(
                                     perKillReward = perKill.toLongOrNull() ?: 25L,
                                     commissionPercent = (commission.toLongOrNull() ?: 20L).coerceIn(0L, 50L),
-                                    minDeposit = (minDeposit.toLongOrNull() ?: 30L).coerceAtLeast(1L),
-                                    minWithdrawal = (minWithdraw.toLongOrNull() ?: 200L).coerceAtLeast(1L),
+                                    minDeposit = safeMinDep,
+                                    maxDeposit = safeMaxDep,
+                                    minWithdrawal = safeMinWdr,
+                                    maxWithdrawal = safeMaxWdr,
+                                    dailyWithdrawalLimit = (dailyWithdrawLimit.toLongOrNull() ?: 2L).coerceIn(1L, 20L),
                                     referralBonus = (referralBonus.toLongOrNull() ?: AppConfig.DEFAULT_REFERRAL_BONUS_AMOUNT).coerceIn(0L, 1000L),
                                     esewaId = cleanId,
                                     esewaAccountName = cleanName,
                                     esewaQrBase64 = esewaQrBase64,
+                                    bankName = bankName.trim(),
+                                    bankAccountName = bankAccountName.trim(),
+                                    bankAccountNumber = bankAccountNumber.trim(),
+                                    bankBranch = bankBranch.trim(),
                                     upiId = cleanId,
                                     upiDisplayName = cleanName,
                                     supportEmail = supportEmail.trim().ifBlank { AppConfig.DEFAULT_SUPPORT_EMAIL },
@@ -611,7 +697,7 @@ private fun EconomicsConfigTab(
                         colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = ObsidianBg),
                         modifier = Modifier.fillMaxWidth().testTag("save_economics_button")
                     ) {
-                        Text("Save Economics & eSewa", fontWeight = FontWeight.Bold)
+                        Text("Save Economics, Limits & Bank", fontWeight = FontWeight.Bold)
                     }
                 }
             }
