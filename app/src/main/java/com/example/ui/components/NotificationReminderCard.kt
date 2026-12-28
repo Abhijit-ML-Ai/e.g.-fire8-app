@@ -37,14 +37,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -84,8 +81,6 @@ fun NotificationReminderCard(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasPermission by remember { mutableStateOf(RoomNotificationHelper.hasNotificationPermission(context)) }
-    var autoRemind by remember { mutableStateOf(MatchReminderHelper.isAutoRemindEnabled(context)) }
-    var leadMinutes by remember { mutableIntStateOf(MatchReminderHelper.getDefaultLeadMinutes(context)) }
     val activeReminders by MatchReminderHelper.remindersFlow.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner) {
@@ -189,12 +184,14 @@ fun NotificationReminderCard(
                 color = CarbonSurface,
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, BorderSteel),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("reminder_always_on_banner")
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -205,53 +202,16 @@ fun NotificationReminderCard(
                             color = TextPrimary
                         )
                         Text(
-                            text = "Automatically sets loud alarm before match start",
+                            text = "Always alerts 5 min before match start",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextMuted
                         )
                     }
-                    Switch(
-                        checked = autoRemind,
-                        onCheckedChange = { checked ->
-                            autoRemind = checked
-                            MatchReminderHelper.setAutoRemindEnabled(context, checked)
-                            onShowMessage(
-                                if (checked) "Auto match reminders enabled ($leadMinutes min before start)."
-                                else "Auto match reminders turned off."
-                            )
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = ObsidianBg,
-                            checkedTrackColor = TacticalCyan
-                        ),
-                        modifier = Modifier.testTag("auto_remind_switch")
+                    StatusBadge(
+                        text = "ALWAYS ON",
+                        color = EmeraldWin,
+                        modifier = Modifier.testTag("auto_remind_always_on_badge")
                     )
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "Default Reminder Time",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextSecondary
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MatchReminderHelper.AVAILABLE_LEAD_MINUTES.forEach { mins ->
-                        FilterChip(
-                            selected = leadMinutes == mins,
-                            onClick = {
-                                leadMinutes = mins
-                                MatchReminderHelper.setDefaultLeadMinutes(context, mins)
-                                onShowMessage("Match reminders set to $mins min before start.")
-                            },
-                            label = { Text("${mins} min before") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = TacticalCyan.copy(alpha = 0.2f),
-                                selectedLabelColor = TacticalCyan
-                            ),
-                            modifier = Modifier.testTag("reminder_lead_${mins}m")
-                        )
-                    }
                 }
             }
 

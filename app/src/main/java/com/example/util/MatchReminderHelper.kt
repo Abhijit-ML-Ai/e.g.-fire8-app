@@ -37,32 +37,33 @@ object MatchReminderHelper {
     private const val KEY_REMINDERS_JSON = "scheduled_reminders_json"
     private const val KEY_DISMISSED_AUTO_IDS = "dismissed_auto_reminder_ids"
 
-    val AVAILABLE_LEAD_MINUTES = listOf(5, 10, 15, 30)
+    const val DEFAULT_LEAD_MINUTES = 5
+    val AVAILABLE_LEAD_MINUTES = listOf(DEFAULT_LEAD_MINUTES)
 
     private val _remindersFlow = MutableStateFlow<List<MatchReminder>>(emptyList())
     val remindersFlow: StateFlow<List<MatchReminder>> = _remindersFlow.asStateFlow()
 
-    fun isAutoRemindEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_AUTO_REMIND, true)
+    /** Auto-reminders for joined matches are always enabled. */
+    @Suppress("UNUSED_PARAMETER")
+    fun isAutoRemindEnabled(context: Context): Boolean = true
 
+    @Suppress("UNUSED_PARAMETER")
     fun setAutoRemindEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putBoolean(KEY_AUTO_REMIND, enabled)
+            .putBoolean(KEY_AUTO_REMIND, true)
             .apply()
     }
 
-    fun getDefaultLeadMinutes(context: Context): Int =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getInt(KEY_LEAD_MINUTES, 10)
-            .let { if (it in AVAILABLE_LEAD_MINUTES) it else 10 }
+    /** Match reminder alerts always fire 5 minutes before match start. */
+    @Suppress("UNUSED_PARAMETER")
+    fun getDefaultLeadMinutes(context: Context): Int = DEFAULT_LEAD_MINUTES
 
+    @Suppress("UNUSED_PARAMETER")
     fun setDefaultLeadMinutes(context: Context, minutes: Int) {
-        val safe = if (minutes in AVAILABLE_LEAD_MINUTES) minutes else 10
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putInt(KEY_LEAD_MINUTES, safe)
+            .putInt(KEY_LEAD_MINUTES, DEFAULT_LEAD_MINUTES)
             .apply()
     }
 
@@ -305,7 +306,7 @@ object MatchReminderHelper {
                             slotNumber = obj.optLong("slotNumber", 0L),
                             teamType = obj.optString("teamType"),
                             isFullMap = obj.optBoolean("isFullMap", true),
-                            leadMinutes = obj.optInt("leadMinutes", 10)
+                            leadMinutes = obj.optInt("leadMinutes", DEFAULT_LEAD_MINUTES)
                         )
                     )
                 }

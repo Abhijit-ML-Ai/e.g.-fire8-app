@@ -243,7 +243,7 @@ class ArenaCrashRegressionTest {
     }
 
     @Test
-    fun `ProfileAndPoliciesScreen displays configured support Gmail and excludes old Gmail`() {
+    fun `ProfileAndPoliciesScreen hides Private Support card from user panel`() {
         ensureTestFirebaseInitialized()
         composeRule.setContent {
             LigaArenaTheme {
@@ -255,11 +255,8 @@ class ArenaCrashRegressionTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNode(androidx.compose.ui.test.hasScrollToNodeAction())
-            .performScrollToNode(hasTestTag("private_support_card"))
-        composeRule.onNodeWithText("Support Gmail", substring = true).assertExists()
-        composeRule.onNodeWithText("fireandwin8@gmail.com", substring = true).assertExists()
-        composeRule.onNodeWithText("abhijeetgaming804@gmail.com", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("private_support_card").assertDoesNotExist()
+        composeRule.onNodeWithText("Support Gmail", substring = true).assertDoesNotExist()
         composeRule.onNodeWithTag("app_permissions_card").assertDoesNotExist()
     }
 
@@ -1495,8 +1492,13 @@ class ArenaCrashRegressionTest {
         org.junit.Assert.assertFalse(com.example.util.MatchReminderHelper.hasReminder(context, "rem_test_1"))
 
         val nowMs = 1_700_000_000_000L
-        val trigger = com.example.util.MatchReminderHelper.computeTriggerMillis(nowMs + 20L * 60_000L, 10, nowMs)
-        org.junit.Assert.assertEquals(nowMs + 10L * 60_000L, trigger)
+        val trigger = com.example.util.MatchReminderHelper.computeTriggerMillis(nowMs + 20L * 60_000L, 5, nowMs)
+        org.junit.Assert.assertEquals(nowMs + 15L * 60_000L, trigger)
+
+        com.example.util.MatchReminderHelper.setAutoRemindEnabled(context, false)
+        com.example.util.MatchReminderHelper.setDefaultLeadMinutes(context, 30)
+        org.junit.Assert.assertTrue(com.example.util.MatchReminderHelper.isAutoRemindEnabled(context))
+        org.junit.Assert.assertEquals(5, com.example.util.MatchReminderHelper.getDefaultLeadMinutes(context))
     }
 
     @Test
@@ -1529,10 +1531,13 @@ class ArenaCrashRegressionTest {
         composeRule.onNodeWithTag("in_app_top_notification").assertExists().performClick()
         org.junit.Assert.assertEquals("tour_banner_42", openedTournamentId)
         composeRule.onNodeWithTag("notification_reminder_card").assertExists()
-        composeRule.onNodeWithTag("auto_remind_switch").assertExists()
+        composeRule.onNodeWithTag("auto_remind_switch").assertDoesNotExist()
+        composeRule.onNodeWithTag("reminder_lead_15m").assertDoesNotExist()
+        composeRule.onNodeWithTag("reminder_lead_5m").assertDoesNotExist()
+        composeRule.onNodeWithTag("auto_remind_always_on_badge", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("5 min before", substring = true, useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("preview_notification_button").assertExists()
-        composeRule.onNodeWithTag("reminder_lead_15m").performClick()
-        org.junit.Assert.assertEquals(15, com.example.util.MatchReminderHelper.getDefaultLeadMinutes(context))
+        org.junit.Assert.assertEquals(5, com.example.util.MatchReminderHelper.getDefaultLeadMinutes(context))
     }
 
     @Test
