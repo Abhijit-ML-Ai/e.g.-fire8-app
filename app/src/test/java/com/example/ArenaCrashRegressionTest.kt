@@ -1956,6 +1956,47 @@ class ArenaCrashRegressionTest {
         org.junit.Assert.assertTrue(legal.contains("not affiliated with"))
         org.junit.Assert.assertTrue(legal.contains("account deletion"))
     }
+
+    @Test
+    fun `ProfileAndPoliciesScreen exposes Request Account and Data Deletion flow`() {
+        ensureTestFirebaseInitialized()
+        var submittedSubject = ""
+        composeRule.setContent {
+            LigaArenaTheme {
+                ProfileAndPoliciesScreen(
+                    profile = sampleProfile(),
+                    appConfig = AppConfig(),
+                    onSaveIdentity = { _, _, _ -> },
+                    onSubmitDispute = { _, subject, _, _, _, _ -> submittedSubject = subject }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNode(androidx.compose.ui.test.hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("request_data_deletion_button"))
+        composeRule.onNodeWithTag("request_data_deletion_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_data_deletion_button").performClick()
+        composeRule.waitForIdle()
+        org.junit.Assert.assertEquals("Account & Data Deletion Request", submittedSubject)
+    }
+
+    @Test
+    fun `ClashSquadCustomDialog shows transparent platform fee beside winner prize`() {
+        ensureTestFirebaseInitialized()
+        composeRule.setContent {
+            LigaArenaTheme {
+                com.example.ui.components.CreateUserClashSquadDialog(
+                    availableCoins = 500L,
+                    onDismiss = {},
+                    onCreate = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("cs_platform_fee_label", useUnmergedTree = true).performScrollTo().assertExists()
+        composeRule.onNodeWithText("Platform fee: ₹10", substring = true, useUnmergedTree = true).assertExists()
+    }
 }
 
 

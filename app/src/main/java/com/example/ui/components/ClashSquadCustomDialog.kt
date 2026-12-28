@@ -663,6 +663,15 @@ fun CreateUserClashSquadDialog(
                                         color = EmeraldWin,
                                         fontWeight = FontWeight.ExtraBold
                                     )
+                                    val platformFee = Tournament.computeClashSquadCommission(entryFee, 20L)
+                                    if (entryFee >= 1L) {
+                                        Text(
+                                            text = "Platform fee: ₹$platformFee",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextMuted,
+                                            modifier = Modifier.testTag("cs_platform_fee_label")
+                                        )
+                                    }
                                 }
                             }
                             Text(

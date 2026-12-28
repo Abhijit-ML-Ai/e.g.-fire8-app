@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -25,14 +26,17 @@ import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,6 +112,7 @@ fun ProfileAndPoliciesScreen(
 
     var showEditIdentity by remember { mutableStateOf(false) }
     var showRaiseDispute by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var expandedPolicyTitle by remember { mutableStateOf<String?>("Fair Play & Anti-Hack Policy") }
 
     val policies = remember(appConfig) {
@@ -362,6 +367,22 @@ fun ProfileAndPoliciesScreen(
             }
         }
 
+        if (profile != null) {
+            item {
+                OutlinedButton(
+                    onClick = { showDeleteAccountDialog = true },
+                    border = BorderStroke(1.dp, BorderSteel),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("request_data_deletion_button")
+                ) {
+                    Icon(Icons.Default.DeleteOutline, null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Request Account & Data Deletion", color = TextSecondary)
+                }
+            }
+        }
+
         item {
             Button(
                 onClick = { signOut(credentialManager, scope) },
@@ -403,6 +424,49 @@ fun ProfileAndPoliciesScreen(
             onSubmit = { category, subject, description, tourId, tourTitle, proof ->
                 onSubmitDispute(category, subject, description, tourId, tourTitle, proof)
                 showRaiseDispute = false
+            }
+        )
+    }
+
+    if (showDeleteAccountDialog && profile != null) {
+        val supportEmail = appConfig.supportEmail.ifBlank { AppConfig.DEFAULT_SUPPORT_EMAIL }
+        AlertDialog(
+            onDismissRequest = { showDeleteAccountDialog = false },
+            containerColor = SlateCard,
+            title = {
+                Text("Request Account & Data Deletion", color = TextPrimary, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text(
+                    text = "Submit a verified deletion request for ${profile.email}. Admin will review active matches or remaining wallet balance and permanently delete your personal profile data (you can also email $supportEmail).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSubmitDispute(
+                            DisputeCategory.OTHER,
+                            "Account & Data Deletion Request",
+                            "Please permanently delete my Fire8 account and personal data linked to ${profile.email} (UID: ${profile.ffUid.ifBlank { "not set" }}).",
+                            "",
+                            "",
+                            ""
+                        )
+                        showDeleteAccountDialog = false
+                        onShowMessage("Account deletion request submitted to Admin.")
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonFire, contentColor = TextPrimary),
+                    modifier = Modifier.testTag("confirm_data_deletion_button")
+                ) {
+                    Text("Submit Request", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAccountDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
             }
         )
     }

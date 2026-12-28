@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -121,6 +123,7 @@ internal fun TermsAgreementStep(
 ) {
     val scrollState = rememberScrollState()
     var hasReachedBottom by remember { mutableStateOf(false) }
+    var isAgeConfirmed by remember { mutableStateOf(false) }
     val isAtBottom by remember {
         derivedStateOf {
             scrollState.maxValue == 0 || scrollState.value >= (scrollState.maxValue - 48)
@@ -208,9 +211,55 @@ internal fun TermsAgreementStep(
                 }
             }
 
+            Surface(
+                onClick = { isAgeConfirmed = !isAgeConfirmed },
+                color = LightSheetWell,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (isAgeConfirmed) Color(0xFFD9900B) else LightSheetBorder
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("terms_age_18_row")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = isAgeConfirmed,
+                        onCheckedChange = { isAgeConfirmed = it },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = Color(0xFFD9900B),
+                            uncheckedColor = LightSheetMuted,
+                            checkmarkColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("terms_age_18_checkbox")
+                    )
+                    Text(
+                        text = "I confirm I am 18 years or older.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LightSheetInk,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
             if (!hasReachedBottom) {
                 Text(
-                    text = "Scroll down to review all rules to enable I Agree.",
+                    text = "Scroll down to review all rules and confirm 18+ to enable I Agree.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFB46B00),
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+            } else if (!isAgeConfirmed) {
+                Text(
+                    text = "Confirm that you are 18+ above to enable I Agree.",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFFB46B00),
                     fontWeight = FontWeight.SemiBold,
@@ -220,7 +269,7 @@ internal fun TermsAgreementStep(
 
             Button(
                 onClick = onAgree,
-                enabled = hasReachedBottom,
+                enabled = hasReachedBottom && isAgeConfirmed,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = SolarGold,
                     contentColor = LightSheetInk,
