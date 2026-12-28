@@ -575,7 +575,7 @@ private fun AgreementSection(title: String, body: String) {
     }
 }
 
-private fun serializeStrokes(strokes: List<List<Offset>>, size: IntSize): String {
+internal fun serializeStrokes(strokes: List<List<Offset>>, size: IntSize): String {
     val w = size.width.coerceAtLeast(1).toFloat()
     val h = size.height.coerceAtLeast(1).toFloat()
     val raw = strokes.joinToString("|") { stroke ->
