@@ -450,6 +450,9 @@ class ArenaRepository(
         if (tournament.joinedCount >= tournament.maxSlots) {
             return Result.failure(IllegalStateException("This custom room is already full."))
         }
+        if (tournament.isAutoCloseExpired()) {
+            return Result.failure(IllegalStateException("This custom room timer has finished and is closing."))
+        }
         if (profile.totalCombinedBalance < tournament.entryFee) {
             return Result.failure(IllegalArgumentException("Insufficient balance. Deposit ₹${tournament.entryFee - profile.totalCombinedBalance} more."))
         }
@@ -478,6 +481,21 @@ class ArenaRepository(
                 val maxSlots = tourSnap.getLong("maxSlots") ?: 0L
                 if (joined >= maxSlots) {
                     throw IllegalStateException("All slots are filled.")
+                }
+                val snapMode = tourSnap.getString("mode") ?: tournament.mode
+                val snapCreatorRole = tourSnap.getString("creatorRole") ?: "staff"
+                val snapRevealed = tourSnap.getBoolean("roomRevealed") ?: false
+                if (snapMode == TournamentMode.CLASH_SQUAD.key && snapCreatorRole == "user" && !snapRevealed) {
+                    val anchorMs = if (joined >= 2L) {
+                        (tourSnap.getTimestamp("opponentJoinedAt")
+                            ?: tourSnap.getTimestamp("updatedAt")
+                            ?: tourSnap.getTimestamp("createdAt"))?.toDate()?.time
+                    } else {
+                        tourSnap.getTimestamp("createdAt")?.toDate()?.time
+                    }
+                    if (anchorMs != null && (System.currentTimeMillis() - anchorMs) >= Tournament.CS_AUTO_CLOSE_MILLIS) {
+                        throw IllegalStateException("This custom room timer has finished and is closing.")
+                    }
                 }
 
                 val entryFee = tourSnap.getLong("entryFee") ?: 0L
@@ -745,7 +763,8 @@ class ArenaRepository(
         csFallDamage: Boolean = true,
         csAirdrop: Boolean = false,
         csAllGuns: Boolean = true,
-        csAllowedGuns: List<String> = FreeFireWeapons.ALL_GUNS
+        csAllowedGuns: List<String> = FreeFireWeapons.ALL_GUNS,
+        csHeadshotOnly: Boolean = false
     ): Result<Unit> {
         val cleanTitle = title.trim()
         if (cleanTitle.length !in 3..100) {
@@ -803,6 +822,7 @@ class ArenaRepository(
                 "csGunAttributes" to csGunAttributes,
                 "csFallDamage" to csFallDamage,
                 "csAirdrop" to csAirdrop,
+                "csHeadshotOnly" to csHeadshotOnly,
                 "csAllGuns" to csAllGuns,
                 "csAllowedGuns" to cleanGuns,
                 "slotSheet" to emptyMap<String, String>(),
@@ -924,7 +944,8 @@ class ArenaRepository(
         csFallDamage: Boolean,
         csAirdrop: Boolean,
         csAllGuns: Boolean,
-        csAllowedGuns: List<String>
+        csAllowedGuns: List<String>,
+        csHeadshotOnly: Boolean = false
     ): Result<Unit> {
         val cleanTitle = title.trim()
         if (cleanTitle.length !in 3..100) {
@@ -956,6 +977,7 @@ class ArenaRepository(
                     "csGunAttributes" to csGunAttributes,
                     "csFallDamage" to csFallDamage,
                     "csAirdrop" to csAirdrop,
+                    "csHeadshotOnly" to csHeadshotOnly,
                     "csAllGuns" to csAllGuns,
                     "csAllowedGuns" to cleanGuns,
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -1217,6 +1239,14 @@ class ArenaRepository(
             }
 
             val regsSnap = tourRef.collection("registrations").get().await()
+            val hasUnsettledPaidEntry = regsSnap.documents.any { doc ->
+                val paid = doc.getLong("entryPaid") ?: 0L
+                val settled = doc.getBoolean("settled") ?: false
+                paid > 0L && !settled
+            }
+            if (hasUnsettledPaidEntry) {
+                return Result.success(Unit)
+            }
             val batch = db.batch()
             regsSnap.documents.forEach { batch.delete(it.reference) }
             batch.delete(tourRef.collection("room_credentials").document("access"))
@@ -1253,7 +1283,8 @@ class ArenaRepository(
         csFallDamage: Boolean,
         csAirdrop: Boolean,
         csAllGuns: Boolean,
-        csAllowedGuns: List<String>
+        csAllowedGuns: List<String>,
+        csHeadshotOnly: Boolean = false
     ): Result<Unit> {
         val cleanTitle = title.trim()
         if (cleanTitle.length !in 3..100) {
@@ -1305,6 +1336,7 @@ class ArenaRepository(
                     "csGunAttributes" to csGunAttributes,
                     "csFallDamage" to csFallDamage,
                     "csAirdrop" to csAirdrop,
+                    "csHeadshotOnly" to csHeadshotOnly,
                     "csAllGuns" to csAllGuns,
                     "csAllowedGuns" to cleanGuns,
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -1811,9 +1843,10 @@ class ArenaRepository(
                 if (status != TournamentStatus.UPCOMING.key && status != TournamentStatus.CANCELLED.key) return@runTransaction
 
                 val regSnap = tx.get(regRef)
-                val userSnap = tx.get(userRef)
+                val needsSelfRefund = regSnap.exists() && !(regSnap.getBoolean("settled") ?: false)
 
-                if (regSnap.exists() && !(regSnap.getBoolean("settled") ?: false)) {
+                if (needsSelfRefund) {
+                    val userSnap = tx.get(userRef)
                     val refundAmt = regSnap.getLong("entryPaid") ?: 0L
                     val curPlay = userSnap.getLong("walletBalance") ?: 0L
                     val userEmail = userSnap.getString("email") ?: ""

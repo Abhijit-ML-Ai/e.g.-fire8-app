@@ -240,6 +240,7 @@ service cloud.firestore {
              (!('csGunAttributes' in data) || data.csGunAttributes is bool) &&
              (!('csFallDamage' in data) || data.csFallDamage is bool) &&
              (!('csAirdrop' in data) || data.csAirdrop is bool) &&
+             (!('csHeadshotOnly' in data) || data.csHeadshotOnly is bool) &&
              (!('csAllGuns' in data) || data.csAllGuns is bool) &&
              (!('csAllowedGuns' in data) || (data.csAllowedGuns is list && data.csAllowedGuns.size() <= 60)) &&
              (!('winnerUserId' in data) || (data.winnerUserId is string && data.winnerUserId.size() <= 128)) &&
@@ -262,7 +263,7 @@ service cloud.firestore {
                'scheduledTimeText', 'roomRevealed', 'rulesSummary', 'createdBy',
                'createdByName', 'creatorRole', 'csRounds', 'csDefaultCoin',
                'csLimitedAmmo', 'csCharacterSkill', 'csGunAttributes', 'csFallDamage',
-               'csAirdrop', 'csAllGuns', 'csAllowedGuns',
+               'csAirdrop', 'csHeadshotOnly', 'csAllGuns', 'csAllowedGuns',
                'winnerUserId', 'loserUserId', 'resultDisputed', 'slotSheet', 'opponentJoinedAt', 'cancelledAt',
                'createdAt', 'updatedAt'
              ]);
@@ -687,7 +688,7 @@ service cloud.firestore {
                             'mapName', 'teamType', 'maxSlots', 'winningPrize',
                             'roomRevealed', 'status', 'scheduledTimeText',
                             'csRounds', 'csDefaultCoin', 'csLimitedAmmo', 'csCharacterSkill',
-                            'csGunAttributes', 'csFallDamage', 'csAirdrop', 'csAllGuns',
+                            'csGunAttributes', 'csFallDamage', 'csAirdrop', 'csHeadshotOnly', 'csAllGuns',
                             'csAllowedGuns', 'updatedAt'
                           ]) &&
                           incoming().mapName is string && incoming().mapName.size() >= 2 && incoming().mapName.size() <= 40 &&
@@ -695,6 +696,7 @@ service cloud.firestore {
                           incoming().scheduledTimeText is string && incoming().scheduledTimeText.size() >= 2 && incoming().scheduledTimeText.size() <= 80 &&
                           (!('csRounds' in incoming()) || (incoming().csRounds is int && incoming().csRounds in [7, 11, 13, 15])) &&
                           (!('csDefaultCoin' in incoming()) || (incoming().csDefaultCoin is int && incoming().csDefaultCoin >= 0 && incoming().csDefaultCoin <= 20000)) &&
+                          (!('csHeadshotOnly' in incoming()) || incoming().csHeadshotOnly is bool) &&
                           (!('csAllowedGuns' in incoming()) || (incoming().csAllowedGuns is list && incoming().csAllowedGuns.size() <= 60))) ||
                          (existing().createdBy == request.auth.uid &&
                           existing().mode == 'CLASH_SQUAD' &&
@@ -719,9 +721,7 @@ service cloud.firestore {
                             existing().roomRevealed == false &&
                             request.time >= (('opponentJoinedAt' in existing() && existing().opponentJoinedAt is timestamp)
                               ? existing().opponentJoinedAt
-                              : existing().updatedAt) + duration.value(10, 'm'))) &&
-                          (existing().createdBy == request.auth.uid ||
-                           exists(/databases/$(database)/documents/tournaments/$(tournamentId)/registrations/$(request.auth.uid))))
+                              : existing().updatedAt) + duration.value(10, 'm'))))
                        );
       function isCompletedParticipantDelete(tourData) {
         return isSignedIn() &&

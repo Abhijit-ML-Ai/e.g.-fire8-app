@@ -840,7 +840,7 @@ private fun ArenaShell(
                             onJoinTournament = vm::joinTournament,
                             onCreateUserClashSquad = { title, mapName, teamType, entryFee, winPrize, maxSlots,
                                                        schedule, rules, csRounds, csCoin, csLimitedAmmo, csSkill, csAttr,
-                                                       csFall, csAirdrop, csAllGuns, csGuns ->
+                                                       csFall, csAirdrop, csAllGuns, csGuns, csHeadshotOnly ->
                                 vm.createTournament(
                                     title = title,
                                     mode = TournamentMode.CLASH_SQUAD,
@@ -863,7 +863,8 @@ private fun ArenaShell(
                                     csFallDamage = csFall,
                                     csAirdrop = csAirdrop,
                                     csAllGuns = csAllGuns,
-                                    csAllowedGuns = csGuns
+                                    csAllowedGuns = csGuns,
+                                    csHeadshotOnly = csHeadshotOnly
                                 )
                             },
                             onPublishRoomCredentials = vm::publishRoomCredentials,

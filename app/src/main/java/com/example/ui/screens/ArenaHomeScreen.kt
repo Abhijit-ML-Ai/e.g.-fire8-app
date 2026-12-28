@@ -139,7 +139,8 @@ fun ArenaHomeScreen(
         csFallDamage: Boolean,
         csAirdrop: Boolean,
         csAllGuns: Boolean,
-        csAllowedGuns: List<String>
+        csAllowedGuns: List<String>,
+        csHeadshotOnly: Boolean
     ) -> Unit,
     onPublishRoomCredentials: (tournamentId: String, roomId: String, password: String, note: String, reveal: Boolean) -> Unit,
     onUpdateUserClashSquadSettings: (
@@ -159,7 +160,8 @@ fun ArenaHomeScreen(
         csFallDamage: Boolean,
         csAirdrop: Boolean,
         csAllGuns: Boolean,
-        csAllowedGuns: List<String>
+        csAllowedGuns: List<String>,
+        csHeadshotOnly: Boolean
     ) -> Unit,
     onCancelUserClashSquadMistake: (Tournament) -> Unit,
     onSubmitWinningScreenshot: (tournamentId: String, victoryScreenshotBase64: String, historyScreenshotBase64: String, note: String) -> Unit,
@@ -687,10 +689,10 @@ fun ArenaHomeScreen(
             availableCoins = profile.totalCombinedBalance,
             onDismiss = { showCreateUserCs = false },
             onCreate = { title, mapName, teamType, entryFee, winPrize, maxSlots, schedule, rules,
-                         csRounds, csCoin, csLimitedAmmo, csSkill, csAttr, csFall, csAirdrop, csAllGuns, csGuns ->
+                         csRounds, csCoin, csLimitedAmmo, csSkill, csAttr, csFall, csAirdrop, csAllGuns, csGuns, csHeadshotOnly ->
                 onCreateUserClashSquad(
                     title, mapName, teamType, entryFee, winPrize, maxSlots, schedule, rules,
-                    csRounds, csCoin, csLimitedAmmo, csSkill, csAttr, csFall, csAirdrop, csAllGuns, csGuns
+                    csRounds, csCoin, csLimitedAmmo, csSkill, csAttr, csFall, csAirdrop, csAllGuns, csGuns, csHeadshotOnly
                 )
                 showCreateUserCs = false
             }
@@ -742,10 +744,10 @@ fun ArenaHomeScreen(
             isBusy = isBusy,
             onDismiss = { manageCsTournament = null },
             onSaveSettings = { title, mapName, teamType, winPrize, maxSlots, schedule, rules,
-                               csRounds, csCoin, csLimitedAmmo, csSkill, csAttr, csFall, csAirdrop, csAllGuns, csGuns ->
+                               csRounds, csCoin, csLimitedAmmo, csSkill, csAttr, csFall, csAirdrop, csAllGuns, csGuns, csHeadshotOnly ->
                 onUpdateUserClashSquadSettings(
                     tour, title, mapName, teamType, winPrize, maxSlots, schedule, rules,
-                    csRounds, csCoin, csLimitedAmmo, csSkill, csAttr, csFall, csAirdrop, csAllGuns, csGuns
+                    csRounds, csCoin, csLimitedAmmo, csSkill, csAttr, csFall, csAirdrop, csAllGuns, csGuns, csHeadshotOnly
                 )
                 manageCsTournament = null
             },
@@ -1078,15 +1080,26 @@ private fun TournamentCard(
                             }
                         }
                     } else if (remainingMs >= 0L) {
+                        val isExpiredNow = tournament.isAutoCloseExpired(nowMs)
                         val totalSec = (remainingMs / 1000L).toInt()
                         val mm = totalSec / 60
                         val ss = totalSec % 60
-                        val urgent = totalSec < 120
+                        val urgent = isExpiredNow || totalSec < 120
                         val badgeColor = if (urgent) CrimsonFire else SolarAmber
-                        val timerText = if (tournament.joinedCount < 2L) {
-                            String.format(Locale.US, "Auto-Close in %02d:%02d • Waiting for opponent (ID/Pass locked)", mm, ss)
-                        } else {
-                            String.format(Locale.US, "Opponent Joined! Host ID/Pass Timer: %02d:%02d (Auto-refund if missed)", mm, ss)
+                        val timerText = when {
+                            isExpiredNow -> "Timer Finished • Closing Room & Refunding Entry"
+                            tournament.joinedCount < 2L -> String.format(
+                                Locale.US,
+                                "Auto-Close in %02d:%02d • Waiting for opponent (ID/Pass locked)",
+                                mm,
+                                ss
+                            )
+                            else -> String.format(
+                                Locale.US,
+                                "Opponent Joined! Host ID/Pass Timer: %02d:%02d (Auto-refund if missed)",
+                                mm,
+                                ss
+                            )
                         }
                         Surface(
                             color = badgeColor.copy(alpha = 0.1f),
@@ -1174,16 +1187,23 @@ private fun TournamentCard(
                             }
                         }
                     } else {
+                        val isExpiredNow = tournament.isAutoCloseExpired(nowMs)
                         Button(
                             onClick = onQuickJoin,
-                            enabled = tournament.parsedStatus == TournamentStatus.UPCOMING && tournament.seatsLeft > 0,
+                            enabled = tournament.parsedStatus == TournamentStatus.UPCOMING &&
+                                tournament.seatsLeft > 0 &&
+                                !isExpiredNow,
                             colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = ObsidianBg),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("join_button_${tournament.id}")
                         ) {
                             Text(
-                                text = if (tournament.seatsLeft == 0L) "FULL" else "Join ₹${tournament.entryFee}",
+                                text = when {
+                                    isExpiredNow -> "CLOSED"
+                                    tournament.seatsLeft == 0L -> "FULL"
+                                    else -> "Join ₹${tournament.entryFee}"
+                                },
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -1432,11 +1452,13 @@ private fun TournamentDetailDialog(
                         border = BorderStroke(1.dp, (if (stopped) EmeraldWin else SolarAmber).copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        val isExpiredNow = tournament.isAutoCloseExpired(nowMs)
                         val totalSec = (remainingMs.coerceAtLeast(0L) / 1000L).toInt()
                         val mm = totalSec / 60
                         val ss = totalSec % 60
                         val text = when {
                             stopped -> "10-Min Timer Stopped • Player Joined & Room ID/Pass Shared"
+                            isExpiredNow -> "Timer Finished • Closing room & refunding entry automatically."
                             tournament.joinedCount < 2L -> String.format(
                                 Locale.US,
                                 "Phase 1 Timer: %02d:%02d left waiting for a player to join (Auto-refund if no joiner)",
@@ -1453,7 +1475,11 @@ private fun TournamentDetailDialog(
                         Text(
                             text = text,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (stopped) EmeraldWin else SolarAmber,
+                            color = when {
+                                stopped -> EmeraldWin
+                                isExpiredNow -> CrimsonFire
+                                else -> SolarAmber
+                            },
                             modifier = Modifier.padding(10.dp)
                         )
                     }

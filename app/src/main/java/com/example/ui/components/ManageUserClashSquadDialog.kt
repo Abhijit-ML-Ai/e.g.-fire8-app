@@ -77,7 +77,8 @@ fun ManageUserClashSquadDialog(
         csFallDamage: Boolean,
         csAirdrop: Boolean,
         csAllGuns: Boolean,
-        csAllowedGuns: List<String>
+        csAllowedGuns: List<String>,
+        csHeadshotOnly: Boolean
     ) -> Unit,
     onCancelMistakeRoom: () -> Unit
 ) {
@@ -95,6 +96,7 @@ fun ManageUserClashSquadDialog(
     var gunAttributes by remember(tournament.id) { mutableStateOf(tournament.csGunAttributes) }
     var fallDamage by remember(tournament.id) { mutableStateOf(tournament.csFallDamage) }
     var airdrop by remember(tournament.id) { mutableStateOf(tournament.csAirdrop) }
+    var headshotOnly by remember(tournament.id) { mutableStateOf(tournament.csHeadshotOnly) }
 
     var allGuns by remember(tournament.id) { mutableStateOf(tournament.csAllGuns) }
     var selectedGuns by remember(tournament.id) {
@@ -215,6 +217,7 @@ fun ManageUserClashSquadDialog(
                 ManageSwitchRow("Gun Attributes", gunAttributes) { gunAttributes = it }
                 ManageSwitchRow("Fall Damage", fallDamage) { fallDamage = it }
                 ManageSwitchRow("Airdrop", airdrop) { airdrop = it }
+                ManageSwitchRow("Headshot Only", headshotOnly) { headshotOnly = it }
 
                 HorizontalDivider(color = BorderSteel)
 
@@ -377,7 +380,8 @@ fun ManageUserClashSquadDialog(
                         fallDamage,
                         airdrop,
                         allGuns || selectedGuns.size == FreeFireWeapons.ALL_GUNS.size,
-                        finalGuns
+                        finalGuns,
+                        headshotOnly
                     )
                 },
                 enabled = !isBusy && title.trim().length >= 3 && (allGuns || selectedGuns.isNotEmpty()),

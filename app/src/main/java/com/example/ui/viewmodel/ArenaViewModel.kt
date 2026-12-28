@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ArenaViewModel(
@@ -133,12 +134,12 @@ class ArenaViewModel(
         }
     }
 
-    private val autoClosingIds = mutableSetOf<String>()
+    private val autoCloseAttemptAt = ConcurrentHashMap<String, Long>()
 
     private val tickerFlow: Flow<Long> = flow {
         while (true) {
             emit(System.currentTimeMillis())
-            delay(10_000L)
+            delay(3_000L)
         }
     }
 
@@ -162,26 +163,34 @@ class ArenaViewModel(
             val myRegs = (myRegsState as? UiState.Success)?.data ?: emptyList()
             val myRegIds = myRegs.filter { !it.settled }.map { it.tournamentId }.toSet()
 
-            // 10-min CS auto-close & refund unless opponent joined AND host shared ID/Pass
+            // 10-min CS auto-close & refund unless opponent joined AND host shared ID/Pass.
+            // Any signed-in device viewing Arena can close an expired UPCOMING room safely;
+            // participants get their entry coins refunded atomically when they trigger or open the app.
             list.forEach { tour ->
-                val needsAutoClose = tour.isAutoCloseExpired(nowMs) &&
-                    (privileged || tour.createdBy == currentUserId || myRegIds.contains(tour.id))
+                val isParticipantOrHost = privileged || tour.createdBy == currentUserId || myRegIds.contains(tour.id)
+                val needsAutoClose = tour.isAutoCloseExpired(nowMs)
                 val needsClaimRefund = tour.parsedStatus == TournamentStatus.CANCELLED &&
                     myRegIds.contains(tour.id) &&
                     tour.parsedMode == TournamentMode.CLASH_SQUAD &&
                     tour.isUserCreated
-                if ((needsAutoClose || needsClaimRefund) && autoClosingIds.add(tour.id)) {
+                val lastAttempt = autoCloseAttemptAt[tour.id] ?: 0L
+                val canRetry = (nowMs - lastAttempt) >= 5_000L
+                if ((needsAutoClose || needsClaimRefund) && canRetry) {
+                    autoCloseAttemptAt[tour.id] = nowMs
                     viewModelScope.launch {
                         repository.autoCloseAndRefundExpiredCsRoom(tour, currentUserId, privileged)
                             .onSuccess {
-                                if (needsAutoClose) {
-                                    _events.tryEmit("10-min timer expired for ${tour.title}. Room closed & entry refunded.")
-                                } else {
-                                    _events.tryEmit("Entry coins refunded for cancelled room ${tour.title}.")
+                                if (isParticipantOrHost) {
+                                    if (needsAutoClose) {
+                                        _events.tryEmit("10-min timer expired for ${tour.title}. Room closed & entry refunded.")
+                                    } else {
+                                        _events.tryEmit("Entry coins refunded for cancelled room ${tour.title}.")
+                                    }
                                 }
                             }
                             .onFailure {
-                                autoClosingIds.remove(tour.id)
+                                // Allow quick retry in case server clock lags behind client clock by a few seconds
+                                autoCloseAttemptAt[tour.id] = nowMs - 1_000L
                             }
                     }
                 }
@@ -518,7 +527,8 @@ class ArenaViewModel(
         csFallDamage: Boolean = true,
         csAirdrop: Boolean = false,
         csAllGuns: Boolean = true,
-        csAllowedGuns: List<String> = FreeFireWeapons.ALL_GUNS
+        csAllowedGuns: List<String> = FreeFireWeapons.ALL_GUNS,
+        csHeadshotOnly: Boolean = false
     ) {
         launchMutation("${mode.displayName} custom match created!") {
             repository.createTournament(
@@ -543,7 +553,8 @@ class ArenaViewModel(
                 csFallDamage = csFallDamage,
                 csAirdrop = csAirdrop,
                 csAllGuns = csAllGuns,
-                csAllowedGuns = csAllowedGuns
+                csAllowedGuns = csAllowedGuns,
+                csHeadshotOnly = csHeadshotOnly
             )
         }
     }
@@ -614,7 +625,8 @@ class ArenaViewModel(
         csFallDamage: Boolean,
         csAirdrop: Boolean,
         csAllGuns: Boolean,
-        csAllowedGuns: List<String>
+        csAllowedGuns: List<String>,
+        csHeadshotOnly: Boolean = false
     ) {
         launchMutation("Custom room updated!") {
             repository.updateTournamentByStaff(
@@ -639,7 +651,8 @@ class ArenaViewModel(
                 csFallDamage = csFallDamage,
                 csAirdrop = csAirdrop,
                 csAllGuns = csAllGuns,
-                csAllowedGuns = csAllowedGuns
+                csAllowedGuns = csAllowedGuns,
+                csHeadshotOnly = csHeadshotOnly
             )
         }
     }
@@ -667,7 +680,8 @@ class ArenaViewModel(
         csFallDamage: Boolean,
         csAirdrop: Boolean,
         csAllGuns: Boolean,
-        csAllowedGuns: List<String>
+        csAllowedGuns: List<String>,
+        csHeadshotOnly: Boolean = false
     ) {
         launchMutation("Clash Squad room settings updated!") {
             repository.updateUserClashSquadSettings(
@@ -687,7 +701,8 @@ class ArenaViewModel(
                 csFallDamage = csFallDamage,
                 csAirdrop = csAirdrop,
                 csAllGuns = csAllGuns,
-                csAllowedGuns = csAllowedGuns
+                csAllowedGuns = csAllowedGuns,
+                csHeadshotOnly = csHeadshotOnly
             )
         }
     }

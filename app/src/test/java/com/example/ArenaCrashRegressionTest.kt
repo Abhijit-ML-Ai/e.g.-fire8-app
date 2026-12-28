@@ -172,9 +172,9 @@ class ArenaCrashRegressionTest {
                     isBusy = false,
                     onSelectTournament = {},
                     onJoinTournament = { _, _ -> },
-                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                     onPublishRoomCredentials = { _, _, _, _, _ -> },
-                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                     onCancelUserClashSquadMistake = {},
                     onSubmitWinningScreenshot = { _, _, _, _ -> },
                     onSubmitMatchLoss = {},
@@ -407,9 +407,9 @@ class ArenaCrashRegressionTest {
                     isBusy = false,
                     onSelectTournament = {},
                     onJoinTournament = { _, _ -> },
-                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                     onPublishRoomCredentials = { _, _, _, _, _ -> },
-                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                     onCancelUserClashSquadMistake = {},
                     onSubmitWinningScreenshot = { _, _, _, _ -> },
                     onSubmitMatchLoss = {},
@@ -602,9 +602,9 @@ class ArenaCrashRegressionTest {
                     isBusy = false,
                     onSelectTournament = {},
                     onJoinTournament = { _, _ -> },
-                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                     onPublishRoomCredentials = { _, _, _, _, _ -> },
-                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                     onCancelUserClashSquadMistake = {},
                     onSubmitWinningScreenshot = { _, _, _, _ -> },
                     onSubmitMatchLoss = {},
@@ -724,9 +724,9 @@ class ArenaCrashRegressionTest {
                     isBusy = false,
                     onSelectTournament = {},
                     onJoinTournament = { _, _ -> },
-                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                     onPublishRoomCredentials = { _, _, _, _, _ -> },
-                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                     onCancelUserClashSquadMistake = {},
                     onSubmitWinningScreenshot = { _, _, _, _ -> },
                     onSubmitMatchLoss = {},
@@ -800,9 +800,9 @@ class ArenaCrashRegressionTest {
                     isBusy = false,
                     onSelectTournament = {},
                     onJoinTournament = { _, _ -> },
-                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                     onPublishRoomCredentials = { _, _, _, _, _ -> },
-                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                     onCancelUserClashSquadMistake = {},
                     onSubmitWinningScreenshot = { _, _, _, _ -> },
                     onSubmitMatchLoss = {},
@@ -895,14 +895,20 @@ class ArenaCrashRegressionTest {
         ensureTestFirebaseInitialized()
         var capturedMaxSlots = -1L
         var capturedSchedule = ""
+        var capturedRounds = -1L
+        var capturedHeadshot = false
+        var capturedAllGuns = false
         composeRule.setContent {
             LigaArenaTheme {
                 com.example.ui.components.CreateUserClashSquadDialog(
                     availableCoins = 500L,
                     onDismiss = {},
-                    onCreate = { _, _, _, _, _, maxSlots, schedule, _, _, _, _, _, _, _, _, _, _ ->
+                    onCreate = { _, _, _, _, _, maxSlots, schedule, _, rounds, _, _, _, _, _, _, allGuns, _, headshotOnly ->
                         capturedMaxSlots = maxSlots
                         capturedSchedule = schedule
+                        capturedRounds = rounds
+                        capturedAllGuns = allGuns
+                        capturedHeadshot = headshotOnly
                     }
                 )
             }
@@ -912,10 +918,16 @@ class ArenaCrashRegressionTest {
         composeRule.onNodeWithText("4V4 (8)", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithText("2V2 (4)", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithTag("cs_format_4V4", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("cs_round_7", useUnmergedTree = true).performScrollTo().performClick()
+        composeRule.onNodeWithTag("cs_headshot_switch", useUnmergedTree = true).performScrollTo().performClick()
+        composeRule.onNodeWithTag("cs_guns_all", useUnmergedTree = true).performScrollTo().performClick()
         composeRule.onNodeWithTag("submit_user_cs_room_button", useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
         org.junit.Assert.assertEquals(2L, capturedMaxSlots)
         org.junit.Assert.assertTrue(capturedSchedule.endsWith("NPT"))
+        org.junit.Assert.assertEquals(7L, capturedRounds)
+        org.junit.Assert.assertTrue(capturedHeadshot)
+        org.junit.Assert.assertTrue(capturedAllGuns)
     }
 
     @Test
@@ -955,9 +967,9 @@ class ArenaCrashRegressionTest {
                     isBusy = false,
                     onSelectTournament = {},
                     onJoinTournament = { _, _ -> },
-                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                     onPublishRoomCredentials = { _, _, _, _, _ -> },
-                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                     onCancelUserClashSquadMistake = {},
                     onSubmitWinningScreenshot = { _, _, _, _ -> },
                     onSubmitMatchLoss = {},
@@ -1602,9 +1614,9 @@ class ArenaCrashRegressionTest {
                     isBusy = false,
                     onSelectTournament = {},
                     onJoinTournament = { _, _ -> },
-                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onCreateUserClashSquad = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                     onPublishRoomCredentials = { _, _, _, _, _ -> },
-                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onUpdateUserClashSquadSettings = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                     onCancelUserClashSquadMistake = {},
                     onSubmitWinningScreenshot = { _, _, _, _ -> },
                     onSubmitMatchLoss = {},

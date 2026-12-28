@@ -275,6 +275,7 @@ data class Tournament(
     val csGunAttributes: Boolean = true,
     val csFallDamage: Boolean = true,
     val csAirdrop: Boolean = false,
+    val csHeadshotOnly: Boolean = false,
     val csAllGuns: Boolean = true,
     val csAllowedGuns: List<String> = FreeFireWeapons.ALL_GUNS,
     val winnerUserId: String = "",
@@ -418,6 +419,34 @@ object FreeFireWeapons {
 
     val SMG_SHOTGUN_PRESET: List<String> = listOf(
         "M1887", "M1014", "MP40", "UMP", "Thompson", "Desert Eagle", "Gloo Wall"
+    )
+
+    val AR_GUNS: List<String> = listOf(
+        "AK47", "M4A1", "SCAR", "Groza", "XM8", "FAMAS", "AUG", "G36", "PARAFAL", "Kingfisher"
+    )
+    val SMG_GUNS: List<String> = listOf(
+        "MP40", "UMP", "MP5", "P90", "Vector", "Thompson", "MAC10", "Bizon"
+    )
+    val SHOTGUN_GUNS: List<String> = listOf(
+        "M1887", "M1014", "MAG-7", "SPAS12", "Trogon", "Charge Buster"
+    )
+    val SNIPER_GUNS: List<String> = listOf(
+        "Woodpecker", "AC80", "SKS", "SVD", "AWM", "M82B", "Kar98k", "M24"
+    )
+    val PISTOL_GUNS: List<String> = listOf(
+        "Desert Eagle", "M500", "USP", "G18", "M1873", "Mini Uzi"
+    )
+    val MELEE_UTILITY: List<String> = listOf(
+        "Gloo Wall", "Grenade", "Flashbang", "Smoke"
+    )
+
+    val CATEGORY_MAP: Map<String, List<String>> = linkedMapOf(
+        "AR" to AR_GUNS,
+        "SMG" to SMG_GUNS,
+        "Shotgun" to SHOTGUN_GUNS,
+        "Sniper" to SNIPER_GUNS,
+        "Pistol" to PISTOL_GUNS,
+        "Melee" to MELEE_UTILITY
     )
 }
 

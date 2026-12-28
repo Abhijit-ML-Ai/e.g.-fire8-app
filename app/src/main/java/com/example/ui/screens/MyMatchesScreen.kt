@@ -388,18 +388,20 @@ fun MyMatchesScreen(
                                                 }
                                             }
                                         } else if (remainingMs >= 0L) {
+                                            val isExpiredNow = tour.isAutoCloseExpired(nowMs)
                                             val totalSec = (remainingMs / 1000L).toInt()
                                             val mm = totalSec / 60
                                             val ss = totalSec % 60
-                                            val timerText = if (tour.joinedCount < 2L) {
-                                                String.format(Locale.US, "Auto-Close in %02d:%02d • Waiting for opponent (ID/Pass locked)", mm, ss)
-                                            } else {
-                                                String.format(Locale.US, "Opponent Joined! Host ID/Pass Timer: %02d:%02d", mm, ss)
+                                            val badgeColor = if (isExpiredNow) CrimsonFire else SolarAmber
+                                            val timerText = when {
+                                                isExpiredNow -> "Timer Finished • Closing Room & Refunding Entry"
+                                                tour.joinedCount < 2L -> String.format(Locale.US, "Auto-Close in %02d:%02d • Waiting for opponent (ID/Pass locked)", mm, ss)
+                                                else -> String.format(Locale.US, "Opponent Joined! Host ID/Pass Timer: %02d:%02d", mm, ss)
                                             }
                                             Surface(
-                                                color = SolarAmber.copy(alpha = 0.1f),
+                                                color = badgeColor.copy(alpha = 0.1f),
                                                 shape = RoundedCornerShape(8.dp),
-                                                border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.45f)),
+                                                border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.45f)),
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Row(
@@ -407,11 +409,11 @@ fun MyMatchesScreen(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Schedule, null, tint = SolarAmber, modifier = Modifier.size(15.dp))
+                                                    Icon(Icons.Default.Schedule, null, tint = badgeColor, modifier = Modifier.size(15.dp))
                                                     Text(
                                                         timerText,
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = SolarAmber
+                                                        color = badgeColor
                                                     )
                                                 }
                                             }
