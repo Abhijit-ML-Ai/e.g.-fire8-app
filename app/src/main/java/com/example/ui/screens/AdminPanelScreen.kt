@@ -87,6 +87,7 @@ import com.example.data.model.TournamentMode
 import com.example.data.model.TournamentStatus
 import com.example.ui.components.AdminSignedAgreementsContent
 import com.example.ui.components.AdminStaffAlertsContent
+import com.example.ui.components.BankQrCard
 import com.example.ui.components.DailyFinanceReportCard
 import com.example.ui.components.DisputesReviewContent
 import com.example.ui.components.EmptyArenaBox
@@ -97,6 +98,7 @@ import com.example.ui.components.RoleBadge
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.WalletApprovalQueueContent
 import com.example.ui.components.encodeUriToCompactQrBase64
+import com.example.util.RoomNotificationHelper
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CarbonSurface
 import com.example.ui.theme.CrimsonFire
@@ -439,7 +441,9 @@ private fun EconomicsConfigTab(
     var bankAccountName by remember(appConfig) { mutableStateOf(appConfig.bankAccountName) }
     var bankAccountNumber by remember(appConfig) { mutableStateOf(appConfig.bankAccountNumber) }
     var bankBranch by remember(appConfig) { mutableStateOf(appConfig.bankBranch) }
+    var bankQrBase64 by remember(appConfig) { mutableStateOf(appConfig.bankQrBase64) }
     var qrError by remember { mutableStateOf<String?>(null) }
+    var bankQrError by remember { mutableStateOf<String?>(null) }
     var supportEmail by remember(appConfig) {
         mutableStateOf(appConfig.supportEmail.ifBlank { AppConfig.DEFAULT_SUPPORT_EMAIL })
     }
@@ -458,6 +462,23 @@ private fun EconomicsConfigTab(
                 qrError = null
             } else {
                 qrError = "Could not process QR image or file is too large. Choose a standard eSewa QR screenshot."
+            }
+        }
+    }
+
+    val bankQrPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val encoded = withContext(Dispatchers.IO) {
+                encodeUriToCompactQrBase64(context, uri)
+            }
+            if (encoded != null) {
+                bankQrBase64 = encoded
+                bankQrError = null
+            } else {
+                bankQrError = "Could not process Bank QR image or file is too large. Choose a standard Bank/Fonepay QR screenshot."
             }
         }
     }
@@ -651,6 +672,53 @@ private fun EconomicsConfigTab(
                         modifier = Modifier.fillMaxWidth().testTag("admin_bank_branch_input")
                     )
 
+                    BankQrCard(
+                        bankName = bankName.ifBlank { "Bank Transfer" },
+                        accountName = bankAccountName.ifBlank { "Fire8 Esports" },
+                        accountNumber = bankAccountNumber,
+                        qrBase64 = bankQrBase64
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                bankQrError = null
+                                bankQrPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !isBusy,
+                            modifier = Modifier.weight(1f).testTag("upload_bank_qr_button")
+                        ) {
+                            Icon(Icons.Default.QrCode2, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (bankQrBase64.isBlank()) "Upload Bank QR" else "Change Bank QR")
+                        }
+                        if (bankQrBase64.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    bankQrBase64 = ""
+                                    bankQrError = null
+                                },
+                                enabled = !isBusy,
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonFire),
+                                border = BorderStroke(1.dp, CrimsonFire.copy(alpha = 0.6f)),
+                                modifier = Modifier.testTag("clear_bank_qr_button")
+                            ) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "Clear Bank QR")
+                                Spacer(Modifier.width(4.dp))
+                                Text("Clear")
+                            }
+                        }
+                    }
+
+                    bankQrError?.let { msg ->
+                        Text(msg, style = MaterialTheme.typography.bodySmall, color = CrimsonFire)
+                    }
+
                     OutlinedTextField(
                         value = supportEmail,
                         onValueChange = { if (it.length <= 150) supportEmail = it },
@@ -686,6 +754,7 @@ private fun EconomicsConfigTab(
                                     bankAccountName = bankAccountName.trim(),
                                     bankAccountNumber = bankAccountNumber.trim(),
                                     bankBranch = bankBranch.trim(),
+                                    bankQrBase64 = bankQrBase64,
                                     upiId = cleanId,
                                     upiDisplayName = cleanName,
                                     supportEmail = supportEmail.trim().ifBlank { AppConfig.DEFAULT_SUPPORT_EMAIL },
@@ -1100,6 +1169,7 @@ private fun AppUpdateControlTab(
     isBusy: Boolean,
     onSaveConfig: (AppConfig) -> Unit
 ) {
+    val context = LocalContext.current
     val configKey = remember(
         appConfig.updatedAt,
         appConfig.updateEnabled,
@@ -1107,7 +1177,7 @@ private fun AppUpdateControlTab(
         appConfig.latestVersionName,
         appConfig.updateForceRequired,
         appConfig.updateDownloadUrl
-    ) { "${appConfig.updatedAt?.seconds ?: 0L}_${appConfig.latestVersionCode}_${appConfig.updateEnabled}" }
+    ) { "${appConfig.updatedAt?.seconds ?: 0L}_${appConfig.latestVersionCode}_${appConfig.updateEnabled}_${appConfig.updateDownloadUrl.hashCode()}" }
 
     var updateEnabled by remember(configKey) { mutableStateOf(appConfig.updateEnabled) }
     var forceRequired by remember(configKey) { mutableStateOf(appConfig.updateForceRequired) }
@@ -1319,7 +1389,41 @@ private fun AppUpdateControlTab(
 
                     Button(
                         onClick = {
-                            onSaveConfig(previewConfig.copy(updateDownloadUrl = cleanUrl))
+                            val newLinkPasted = cleanUrl.isNotBlank() && cleanUrl != appConfig.normalizedUpdateDownloadUrl
+                            val finalVersionCode = if (updateEnabled && newLinkPasted && parsedCode <= installedCode) {
+                                installedCode + 1L
+                            } else {
+                                parsedCode
+                            }
+                            val finalVersionName = if (finalVersionCode != parsedCode) {
+                                val parts = versionNameText.trim().removePrefix("v").removePrefix("V").split(".")
+                                val major = parts.getOrNull(0)?.toIntOrNull() ?: 1
+                                val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                                "$major.${minor + 1}"
+                            } else {
+                                previewConfig.latestVersionName
+                            }
+                            val published = previewConfig.copy(
+                                latestVersionCode = finalVersionCode,
+                                latestVersionName = finalVersionName,
+                                updateDownloadUrl = cleanUrl
+                            )
+                            versionCodeText = finalVersionCode.toString()
+                            versionNameText = finalVersionName
+                            onSaveConfig(published)
+                            if (published.updateEnabled && published.hasValidUpdateUrl) {
+                                RoomNotificationHelper.ensureChannel(context)
+                                val publishKey = "${finalVersionCode}_${finalVersionName}_${cleanUrl.hashCode()}_${System.currentTimeMillis() / 1000L}"
+                                RoomNotificationHelper.markUpdateAlerted(context, publishKey)
+                                RoomNotificationHelper.showAppUpdateNotification(
+                                    context = context,
+                                    versionName = finalVersionName,
+                                    versionCode = finalVersionCode,
+                                    message = published.updateMessage,
+                                    downloadUrl = cleanUrl,
+                                    isMandatory = published.updateForceRequired
+                                )
+                            }
                         },
                         enabled = !isBusy && urlLooksValid && (!updateEnabled || cleanUrl.isNotBlank()),
                         colors = ButtonDefaults.buttonColors(
@@ -1330,7 +1434,7 @@ private fun AppUpdateControlTab(
                             .fillMaxWidth()
                             .testTag("save_app_update_button")
                     ) {
-                        Text("Publish App Update Settings", fontWeight = FontWeight.Bold)
+                        Text("Publish Update & Notify All", fontWeight = FontWeight.Bold)
                     }
                 }
             }

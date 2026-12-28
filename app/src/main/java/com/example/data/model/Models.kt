@@ -181,6 +181,7 @@ data class AppConfig(
     val bankAccountName: String = "",
     val bankAccountNumber: String = "",
     val bankBranch: String = "",
+    val bankQrBase64: String = "",
     val supportEmail: String = DEFAULT_SUPPORT_EMAIL,
     val announcement: String = "Fire8 Full Map & Clash Squad Custom Rooms • Fast eSewa Payouts",
     val fairPlayPolicy: String = DefaultPolicies.FAIR_PLAY,
@@ -203,20 +204,34 @@ data class AppConfig(
     val effectiveMaxDeposit: Long get() = maxOf(minDeposit, maxDeposit.takeIf { it > 0L } ?: 10000L)
     val effectiveMaxWithdrawal: Long get() = maxOf(minWithdrawal, maxWithdrawal.takeIf { it > 0L } ?: 10000L)
     val effectiveDailyWithdrawalLimit: Long get() = dailyWithdrawalLimit.coerceIn(1L, 20L)
-    val hasBankDepositConfigured: Boolean get() = bankName.isNotBlank() && bankAccountNumber.isNotBlank()
+    val hasBankDepositConfigured: Boolean
+        get() = (bankName.isNotBlank() && bankAccountNumber.isNotBlank()) || bankQrBase64.isNotBlank()
+
+    val notificationVersionKey: String
+        get() = "${latestVersionCode}_${latestVersionName.trim()}_${normalizedUpdateDownloadUrl.hashCode()}_${updatedAt?.seconds ?: 0L}"
 
     val normalizedUpdateDownloadUrl: String
         get() {
             val cleaned = updateDownloadUrl.trim().trim('"', '\'')
             if (cleaned.isEmpty()) return ""
             val lower = cleaned.lowercase()
-            return if (lower.startsWith("https://") || lower.startsWith("http://")) {
+            val withScheme = if (lower.startsWith("https://") || lower.startsWith("http://")) {
                 cleaned
             } else if (cleaned.contains(".") && !cleaned.contains(" ")) {
                 "https://$cleaned"
             } else {
                 cleaned
             }
+            // Rewrite common sharing links into direct APK download links
+            val gDriveMatch = Regex("drive\\.google\\.com/file/d/([a-zA-Z0-9_-]+)").find(withScheme)
+            if (gDriveMatch != null) {
+                val fileId = gDriveMatch.groupValues[1]
+                return "https://drive.google.com/uc?export=download&confirm=t&id=$fileId"
+            }
+            if (withScheme.contains("dropbox.com", ignoreCase = true) && withScheme.contains("dl=0")) {
+                return withScheme.replace("dl=0", "dl=1")
+            }
+            return withScheme
         }
 
     val hasValidUpdateUrl: Boolean

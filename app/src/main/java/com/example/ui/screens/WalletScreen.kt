@@ -68,6 +68,7 @@ import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WalletTransaction
 import androidx.compose.material3.OutlinedButton
+import com.example.ui.components.BankQrCard
 import com.example.ui.components.CopyableCredentialRow
 import com.example.ui.components.EmptyArenaBox
 import com.example.ui.components.EsewaQrCard
@@ -595,46 +596,57 @@ private fun DepositEsewaDialog(
 
                 if (isBank) {
                     if (appConfig.hasBankDepositConfigured) {
-                        Surface(
-                            color = CarbonSurface,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, SolarGold.copy(alpha = 0.55f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("bank_deposit_details_card")
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                        if (appConfig.bankQrBase64.isNotBlank()) {
+                            BankQrCard(
+                                bankName = appConfig.bankName.ifBlank { "Bank Transfer" },
+                                accountName = appConfig.bankAccountName,
+                                accountNumber = appConfig.bankAccountNumber,
+                                qrBase64 = appConfig.bankQrBase64,
+                                modifier = Modifier.testTag("bank_deposit_qr_card")
+                            )
+                        }
+                        if (appConfig.bankName.isNotBlank() && appConfig.bankAccountNumber.isNotBlank()) {
+                            Surface(
+                                color = CarbonSurface,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, SolarGold.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("bank_deposit_details_card")
                             ) {
-                                Text(
-                                    text = "Bank Transfer Details (Deposit Only)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = SolarGold
-                                )
-                                CopyableCredentialRow(
-                                    label = "Bank Name",
-                                    value = appConfig.bankName,
-                                    onCopied = onShowMessage
-                                )
-                                if (appConfig.bankAccountName.isNotBlank()) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Bank Transfer Details (Deposit Only)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = SolarGold
+                                    )
                                     CopyableCredentialRow(
-                                        label = "Account Holder",
-                                        value = appConfig.bankAccountName,
+                                        label = "Bank Name",
+                                        value = appConfig.bankName,
                                         onCopied = onShowMessage
                                     )
-                                }
-                                CopyableCredentialRow(
-                                    label = "Account Number",
-                                    value = appConfig.bankAccountNumber,
-                                    onCopied = onShowMessage
-                                )
-                                if (appConfig.bankBranch.isNotBlank()) {
-                                    Text(
-                                        text = "Branch: ${appConfig.bankBranch}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TextSecondary
+                                    if (appConfig.bankAccountName.isNotBlank()) {
+                                        CopyableCredentialRow(
+                                            label = "Account Holder",
+                                            value = appConfig.bankAccountName,
+                                            onCopied = onShowMessage
+                                        )
+                                    }
+                                    CopyableCredentialRow(
+                                        label = "Account Number",
+                                        value = appConfig.bankAccountNumber,
+                                        onCopied = onShowMessage
                                     )
+                                    if (appConfig.bankBranch.isNotBlank()) {
+                                        Text(
+                                            text = "Branch: ${appConfig.bankBranch}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary
+                                        )
+                                    }
                                 }
                             }
                         }

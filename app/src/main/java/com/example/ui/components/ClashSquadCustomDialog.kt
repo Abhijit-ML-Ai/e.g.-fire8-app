@@ -170,7 +170,7 @@ fun CreateUserClashSquadDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
+            decorFitsSystemWindows = true
         )
     ) {
         Surface(
@@ -700,15 +700,7 @@ fun CreateUserClashSquadDialog(
                         }
                     }
 
-                    Spacer(Modifier.height(6.dp))
-                }
-
-                // Bottom Pinned Cancel / Create Row (clean flat surface, zero shadow seam)
-                Surface(
-                    color = NavyPanelDeep,
-                    shadowElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                    // Inline Cancel / Create Row (always cleanly visible above system 3-button navigation bar)
                     val createEnabled = title.trim().length >= 3 && hasSufficientCoins && (allGuns || selectedGuns.isNotEmpty())
                     val disabledReason = when {
                         title.trim().length < 3 -> "Enter a room title (at least 3 characters)"
@@ -718,84 +710,89 @@ fun CreateUserClashSquadDialog(
                         !allGuns && selectedGuns.isEmpty() -> "Select at least one gun"
                         else -> null
                     }
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         if (!createEnabled && disabledReason != null) {
                             Text(
                                 text = disabledReason,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CrimsonFire,
-                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)
+                                color = CrimsonFire
                             )
                         }
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                        OutlinedButton(
-                            onClick = onDismiss,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, NavyBorder),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = NavyPanel,
-                                contentColor = Color.White
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(52.dp)
-                        ) {
-                            Text("Cancel", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        }
-                        Button(
-                            onClick = {
-                                val finalGuns = if (allGuns || selectedGuns.isEmpty()) {
-                                    FreeFireWeapons.ALL_GUNS
-                                } else {
-                                    FreeFireWeapons.ALL_GUNS.filter { selectedGuns.contains(it) }
-                                }
-                                onCreate(
-                                    title,
-                                    mapName,
-                                    teamType,
-                                    entryFee,
-                                    winPrize,
-                                    maxSlots,
-                                    scheduleText,
-                                    rulesText,
-                                    csRounds,
-                                    csDefaultCoin,
-                                    !unlimitedAmmo,
-                                    characterSkill,
-                                    gunAttributes,
-                                    fallDamage,
-                                    airdrop,
-                                    allGuns || selectedGuns.size == FreeFireWeapons.ALL_GUNS.size,
-                                    finalGuns,
-                                    headshotOnly
+                            OutlinedButton(
+                                onClick = onDismiss,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, NavyBorder),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = NavyPanel,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                            ) {
+                                Text("Cancel", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                            Button(
+                                onClick = {
+                                    val finalGuns = if (allGuns || selectedGuns.isEmpty()) {
+                                        FreeFireWeapons.ALL_GUNS
+                                    } else {
+                                        FreeFireWeapons.ALL_GUNS.filter { selectedGuns.contains(it) }
+                                    }
+                                    onCreate(
+                                        title,
+                                        mapName,
+                                        teamType,
+                                        entryFee,
+                                        winPrize,
+                                        maxSlots,
+                                        scheduleText,
+                                        rulesText,
+                                        csRounds,
+                                        csDefaultCoin,
+                                        !unlimitedAmmo,
+                                        characterSkill,
+                                        gunAttributes,
+                                        fallDamage,
+                                        airdrop,
+                                        allGuns || selectedGuns.size == FreeFireWeapons.ALL_GUNS.size,
+                                        finalGuns,
+                                        headshotOnly
+                                    )
+                                },
+                                enabled = createEnabled,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = GoldBright,
+                                    contentColor = ObsidianBg,
+                                    disabledContainerColor = BorderSteel,
+                                    disabledContentColor = TextMuted
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .testTag("submit_user_cs_room_button")
+                            ) {
+                                Text(
+                                    text = "Create",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold
                                 )
-                            },
-                            enabled = title.trim().length >= 3 && hasSufficientCoins && (allGuns || selectedGuns.isNotEmpty()),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = GoldBright,
-                                contentColor = ObsidianBg,
-                                disabledContainerColor = BorderSteel,
-                                disabledContentColor = TextMuted
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(52.dp)
-                                .testTag("submit_user_cs_room_button")
-                        ) {
-                            Text(
-                                text = "Create",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold
-                            )
+                            }
                         }
                     }
-                    }
+
+                    // Generous scroll breathing room so buttons never sit behind 3-button nav bars
+                    Spacer(Modifier.height(64.dp))
                 }
             }
         }

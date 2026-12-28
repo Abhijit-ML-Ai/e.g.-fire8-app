@@ -922,7 +922,7 @@ class ArenaCrashRegressionTest {
         composeRule.onNodeWithTag("cs_round_7", useUnmergedTree = true).performScrollTo().performClick()
         composeRule.onNodeWithTag("cs_headshot_switch", useUnmergedTree = true).performScrollTo().performClick()
         composeRule.onNodeWithTag("cs_guns_all", useUnmergedTree = true).performScrollTo().performClick()
-        composeRule.onNodeWithTag("submit_user_cs_room_button", useUnmergedTree = true).performClick()
+        composeRule.onNodeWithTag("submit_user_cs_room_button", useUnmergedTree = true).performScrollTo().performClick()
         composeRule.waitForIdle()
         org.junit.Assert.assertEquals(2L, capturedMaxSlots)
         org.junit.Assert.assertTrue(capturedSchedule.endsWith("NPT"))
@@ -1851,6 +1851,74 @@ class ArenaCrashRegressionTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Old CS Match", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("No matches joined yet", substring = true).assertExists()
+    }
+
+    @Test
+    fun `AppConfig normalizes Drive and Dropbox URLs and updates notificationVersionKey on URL change`() {
+        val driveCfg = AppConfig(
+            updateEnabled = true,
+            latestVersionCode = 8L,
+            latestVersionName = "1.7",
+            updateDownloadUrl = "https://drive.google.com/file/d/1AbCdEfGhIjK_123/view?usp=sharing"
+        )
+        org.junit.Assert.assertEquals(
+            "https://drive.google.com/uc?export=download&confirm=t&id=1AbCdEfGhIjK_123",
+            driveCfg.normalizedUpdateDownloadUrl
+        )
+        val dropboxCfg = driveCfg.copy(updateDownloadUrl = "https://www.dropbox.com/s/xyz/Fire8.apk?dl=0")
+        org.junit.Assert.assertEquals(
+            "https://www.dropbox.com/s/xyz/Fire8.apk?dl=1",
+            dropboxCfg.normalizedUpdateDownloadUrl
+        )
+        org.junit.Assert.assertNotEquals(driveCfg.notificationVersionKey, dropboxCfg.notificationVersionKey)
+        org.junit.Assert.assertEquals(
+            "https://drive.google.com/uc?export=download&confirm=t&id=1AbCdEfGhIjK_123",
+            com.example.util.ApkDownloadHelper.normalizeDirectApkUrl(
+                "https://drive.google.com/open?id=1AbCdEfGhIjK_123"
+            )
+        )
+    }
+
+    @Test
+    fun `WalletScreen renders Bank QR card in deposit when bankQrBase64 is set and hides Bank in withdraw`() {
+        // 1x1 transparent PNG in base64
+        val tinyPngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        val config = AppConfig(
+            minDeposit = 30L,
+            maxDeposit = 5000L,
+            bankQrBase64 = tinyPngBase64,
+            bankName = "",
+            bankAccountNumber = ""
+        )
+        org.junit.Assert.assertTrue(config.hasBankDepositConfigured)
+
+        composeRule.setContent {
+            LigaArenaTheme {
+                WalletScreen(
+                    profile = sampleProfile().copy(winningBalance = 500L),
+                    appConfig = config,
+                    transactionsState = UiState.Success(emptyList()),
+                    isBusy = false,
+                    onDeposit = { _, _, _, _, _, _ -> },
+                    onWithdraw = { _, _, _ -> },
+                    onShowMessage = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("deposit_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("deposit_method_bank").assertExists().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("bank_deposit_qr_card").assertExists()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForIdle()
+
+        // Withdraw remains strictly eSewa-only
+        composeRule.onNodeWithTag("withdraw_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("bank_deposit_qr_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("deposit_method_bank").assertDoesNotExist()
     }
 }
 

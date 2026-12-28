@@ -219,6 +219,7 @@ service cloud.firestore {
              (!('bankAccountName' in data) || (data.bankAccountName is string && data.bankAccountName.size() <= 80)) &&
              (!('bankAccountNumber' in data) || (data.bankAccountNumber is string && data.bankAccountNumber.size() <= 60)) &&
              (!('bankBranch' in data) || (data.bankBranch is string && data.bankBranch.size() <= 80)) &&
+             (!('bankQrBase64' in data) || (data.bankQrBase64 is string && data.bankQrBase64.size() <= 350000)) &&
              data.supportEmail is string && data.supportEmail.size() <= 150 &&
              data.announcement is string && data.announcement.size() <= 500 &&
              data.fairPlayPolicy is string && data.fairPlayPolicy.size() <= 4000 &&
@@ -246,7 +247,7 @@ service cloud.firestore {
                'perKillReward', 'commissionPercent', 'minDeposit', 'maxDeposit',
                'minWithdrawal', 'maxWithdrawal', 'dailyWithdrawalLimit', 'referralBonus',
                'upiId', 'upiDisplayName', 'esewaId', 'esewaAccountName', 'esewaQrBase64',
-               'bankName', 'bankAccountName', 'bankAccountNumber', 'bankBranch',
+               'bankName', 'bankAccountName', 'bankAccountNumber', 'bankBranch', 'bankQrBase64',
                'supportEmail', 'announcement',
                'fairPlayPolicy', 'roomRulesPolicy', 'commissionPolicy',
                'walletPolicy', 'refundPolicy', 'privacyPolicy',

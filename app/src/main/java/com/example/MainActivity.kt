@@ -371,10 +371,16 @@ fun AppNavigation(
             }
         }
 
-        LaunchedEffect(preLoginUpdateAvailable, preLoginConfig.latestVersionCode, preLoginConfig.latestVersionName, preLoginConfig.updatedAt) {
+        LaunchedEffect(
+            preLoginUpdateAvailable,
+            preLoginConfig.latestVersionCode,
+            preLoginConfig.latestVersionName,
+            preLoginConfig.normalizedUpdateDownloadUrl,
+            preLoginConfig.updatedAt
+        ) {
             if (!preLoginUpdateAvailable) return@LaunchedEffect
             RoomNotificationHelper.ensureChannel(context)
-            val versionKey = "${preLoginConfig.latestVersionCode}_${preLoginConfig.latestVersionName}_${preLoginConfig.updatedAt?.seconds ?: 0L}"
+            val versionKey = preLoginConfig.notificationVersionKey
             if (RoomNotificationHelper.getAlertedUpdateVersionKey(context) != versionKey) {
                 RoomNotificationHelper.markUpdateAlerted(context, versionKey)
                 RoomNotificationHelper.showAppUpdateNotification(
@@ -701,11 +707,12 @@ private fun ArenaShell(
         updateAvailable,
         appConfig.latestVersionCode,
         appConfig.latestVersionName,
+        appConfig.normalizedUpdateDownloadUrl,
         appConfig.updateForceRequired,
         appConfig.updatedAt
     ) {
         if (!updateAvailable) return@LaunchedEffect
-        val versionKey = "${appConfig.latestVersionCode}_${appConfig.latestVersionName}_${appConfig.updatedAt?.seconds ?: 0L}"
+        val versionKey = appConfig.notificationVersionKey
         if (RoomNotificationHelper.getAlertedUpdateVersionKey(context) != versionKey) {
             RoomNotificationHelper.markUpdateAlerted(context, versionKey)
             RoomNotificationHelper.showAppUpdateNotification(

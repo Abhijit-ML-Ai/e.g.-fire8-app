@@ -387,6 +387,102 @@ fun EsewaQrCard(
 }
 
 @Composable
+fun BankQrCard(
+    bankName: String,
+    accountName: String,
+    accountNumber: String,
+    qrBase64: String,
+    modifier: Modifier = Modifier
+) {
+    val decodedBitmap = remember(qrBase64) { decodeQrBase64(qrBase64) }
+
+    Surface(
+        color = CarbonSurface,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, com.example.ui.theme.SolarGold.copy(alpha = 0.55f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    Icons.Default.QrCode2,
+                    contentDescription = "Bank QR",
+                    tint = com.example.ui.theme.SolarGold,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "Bank Transfer QR (Deposit Only)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = com.example.ui.theme.SolarGold,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Surface(
+                color = Color.White,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.size(196.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (decodedBitmap != null) {
+                        Image(
+                            bitmap = decodedBitmap,
+                            contentDescription = "Admin Bank QR Code",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(8.dp))
+                        )
+                    } else {
+                        DeterministicQrFallback(seed = "$bankName|$accountNumber|$accountName")
+                    }
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (accountName.isNotBlank()) {
+                    Text(
+                        text = accountName,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (bankName.isNotBlank() || accountNumber.isNotBlank()) {
+                    Text(
+                        text = listOf(bankName, accountNumber).filter { it.isNotBlank() }.joinToString(" • "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = com.example.ui.theme.SolarGold
+                    )
+                }
+                Text(
+                    text = if (decodedBitmap != null) {
+                        "Scan QR with Mobile Banking / Fonepay & enter Reference ID below"
+                    } else {
+                        "No custom Bank QR uploaded yet; transfer using bank details above."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (decodedBitmap != null) TextSecondary else TextMuted,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun DeterministicQrFallback(seed: String) {
     Canvas(modifier = Modifier.fillMaxSize()) {
         val grid = 21

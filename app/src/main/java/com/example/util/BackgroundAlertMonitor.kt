@@ -270,7 +270,7 @@ object BackgroundAlertMonitor {
             installedVersionName = BuildConfig.VERSION_NAME
         )
         if (!updateAvailable) return
-        val versionKey = "${cfg.latestVersionCode}_${cfg.latestVersionName}_${cfg.updatedAt?.seconds ?: 0L}"
+        val versionKey = cfg.notificationVersionKey
         if (RoomNotificationHelper.getAlertedUpdateVersionKey(context) != versionKey) {
             RoomNotificationHelper.markUpdateAlerted(context, versionKey)
             RoomNotificationHelper.showAppUpdateNotification(
