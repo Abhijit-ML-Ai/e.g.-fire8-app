@@ -93,6 +93,7 @@ import com.example.ui.components.AdminDisputeTicketsContent
 import com.example.ui.components.AdminSignedAgreementsContent
 import com.example.ui.components.AdminStaffAlertsContent
 import com.example.ui.components.AiCeoDashboardContent
+import com.example.ui.components.NewCustomRoomParams
 import com.example.ui.components.BankQrCard
 import com.example.ui.components.DailyFinanceReportCard
 import com.example.ui.components.DisputesReviewContent
@@ -167,6 +168,8 @@ fun AdminPanelScreen(
     onSaveAiEmployeeReport: (AiEmployee, String) -> Unit = { _, _ -> },
     onToggleAiEmployeeStatus: (AiEmployee, Boolean) -> Unit = { _, _ -> },
     onDeleteAiEmployee: (AiEmployee) -> Unit = {},
+    onCreateCustomRoom: (NewCustomRoomParams) -> Unit = {},
+    onOpenStaffRooms: () -> Unit = {},
     onShowMessage: (String) -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -280,6 +283,8 @@ fun AdminPanelScreen(
                 onSaveAiEmployeeReport = onSaveAiEmployeeReport,
                 onToggleAiEmployeeStatus = onToggleAiEmployeeStatus,
                 onDeleteAiEmployee = onDeleteAiEmployee,
+                onCreateCustomRoom = onCreateCustomRoom,
+                onOpenManageRooms = onOpenStaffRooms,
                 onShowMessage = onShowMessage
             )
 

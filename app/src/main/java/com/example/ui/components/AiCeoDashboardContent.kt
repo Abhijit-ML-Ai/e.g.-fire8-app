@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -111,6 +114,13 @@ private data class EmployeeTemplate(
 
 private val STARTER_EMPLOYEES = listOf(
     EmployeeTemplate(
+        name = "RoomOps AI",
+        roleTitle = "Custom Room Manager",
+        specialty = AiEmployeeSpecialty.ROOM_MANAGER,
+        instructions = "Manage Free Fire custom rooms (Full Map & Clash Squad): flag matches missing Room ID/Password, check slot fill rates, recommend peak schedules, and draft balanced room setups.",
+        monthlySalary = 3000L
+    ),
+    EmployeeTemplate(
         name = "Growth Pulse AI",
         roleTitle = "Player Acquisition Lead",
         specialty = AiEmployeeSpecialty.GROWTH,
@@ -162,13 +172,14 @@ fun AiCeoDashboardContent(
     onSaveAiEmployeeReport: (AiEmployee, String) -> Unit,
     onToggleAiEmployeeStatus: (AiEmployee, Boolean) -> Unit,
     onDeleteAiEmployee: (AiEmployee) -> Unit,
+    onCreateCustomRoom: (NewCustomRoomParams) -> Unit = {},
+    onOpenManageRooms: () -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val ceoService = remember { AiCeoService() }
-    val appCheckStatus = remember(context) { AppCheckDiagnostics.inspect(context) }
 
     val healthSnapshot = remember(appConfig, allUsers, tournaments, allTransactions, allDisputes, aiEmployees, aiCeoPayroll) {
         Fire8HealthScanner.scan(
@@ -195,6 +206,7 @@ fun AiCeoDashboardContent(
     var briefingError by remember { mutableStateOf<String?>(null) }
 
     var appCheckBannerMsg by remember { mutableStateOf<String?>(null) }
+    val appCheckStatus = remember(context, appCheckBannerMsg) { AppCheckDiagnostics.inspect(context) }
 
     val chatHistory = remember { mutableStateListOf<CeoChatMsg>() }
     val modelHistory = remember { mutableListOf<Content>() }
@@ -206,7 +218,13 @@ fun AiCeoDashboardContent(
     var streamingEmployeeText by remember { mutableStateOf("") }
     var employeeError by remember { mutableStateOf<String?>(null) }
     var showHireDialog by remember { mutableStateOf(false) }
+    var showCreateRoomDialog by remember { mutableStateOf(false) }
     var salaryEditEmployee by remember { mutableStateOf<AiEmployee?>(null) }
+    var testingConnection by remember { mutableStateOf(false) }
+    var connectionStatusMsg by remember { mutableStateOf<String?>(null) }
+    val hasRoomManager = remember(aiEmployees) {
+        aiEmployees.any { it.parsedSpecialty == AiEmployeeSpecialty.ROOM_MANAGER }
+    }
 
     val setLanguage: (Boolean) -> Unit = { nepali ->
         preferNepali = nepali
@@ -251,17 +269,54 @@ fun AiCeoDashboardContent(
                         briefingError = "AI CEO returned an empty briefing."
                     }
                 } catch (e: TimeoutCancellationException) {
+                    liveBriefingText = ""
                     briefingError = "Daily briefing timed out. Please retry."
+                    Log.e("AiCeoDashboard", "Daily briefing timed out", e)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    val msg = e.localizedMessage ?: "Failed to generate daily briefing."
+                    liveBriefingText = ""
+                    val msg = AiCeoService.formatError(e)
                     briefingError = msg
+                    Log.e("AiCeoDashboard", "Daily briefing failed: $msg", e)
                     if (AiCeoService.isAppCheckError(e)) {
                         appCheckBannerMsg = msg
                     }
                 } finally {
                     briefingLoading = false
+                }
+            }
+        }
+    }
+
+    val runConnectionTest: () -> Unit = {
+        if (!testingConnection) {
+            testingConnection = true
+            connectionStatusMsg = "Refreshing App Check token & testing AI CEO..."
+            scope.launch {
+                try {
+                    val verify = AppCheckDiagnostics.verifyTokenNow(context)
+                    if (!verify.isOk) {
+                        connectionStatusMsg = "App Check FAILED: ${verify.summary}"
+                        appCheckBannerMsg = verify.summary
+                        return@launch
+                    }
+                    val pong = ceoService.pingCheck()
+                    appCheckBannerMsg = null
+                    connectionStatusMsg = "Connected! ${verify.summary} AI reply: $pong"
+                    onShowMessage("AI CEO & App Check verified!")
+                } catch (e: TimeoutCancellationException) {
+                    connectionStatusMsg = "AI ping timed out. Check internet and retry."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val msg = AiCeoService.formatError(e)
+                    connectionStatusMsg = "AI FAILED: $msg"
+                    if (AiCeoService.isAppCheckError(e)) {
+                        appCheckBannerMsg = msg
+                    }
+                } finally {
+                    testingConnection = false
                 }
             }
         }
@@ -305,6 +360,97 @@ fun AiCeoDashboardContent(
                     label = { Text("Payroll") },
                     modifier = Modifier.testTag("ai_ceo_payroll_chip")
                 )
+            }
+        }
+
+        // Show App Check error banner across ALL AI CEO tabs so it's never hidden on Ask/Team/Payroll
+        val activeAppCheckError = appCheckBannerMsg
+        if (activeAppCheckError != null) {
+            Surface(
+                color = WarningYellow.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, WarningYellow.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .testTag("app_check_status_banner")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Warning, null, tint = WarningYellow, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = if (appCheckStatus.isDebugBuild) "App Check Error (Debug Build)" else "App Check Error",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = WarningYellow,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        TextButton(
+                            onClick = { appCheckBannerMsg = null },
+                            modifier = Modifier.testTag("app_check_dismiss_button")
+                        ) {
+                            Text("Dismiss", color = TextSecondary)
+                        }
+                    }
+                    Text(
+                        text = "$activeAppCheckError\n${appCheckStatus.summary}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary
+                    )
+                    if (appCheckStatus.isDebugBuild && !appCheckStatus.localDebugToken.isNullOrBlank()) {
+                        val tok = appCheckStatus.localDebugToken
+                        Text(
+                            text = "Phone Token ID: ${tok.take(8)}…${tok.takeLast(4)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SolarAmber
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = runConnectionTest,
+                            enabled = !testingConnection,
+                            border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.7f)),
+                            modifier = Modifier.weight(1f).testTag("app_check_refresh_test_button")
+                        ) {
+                            if (testingConnection) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = TacticalCyan)
+                            } else {
+                                Icon(Icons.Default.Refresh, null, tint = TacticalCyan, modifier = Modifier.size(16.dp))
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Text("Refresh & Test", color = TacticalCyan)
+                        }
+                        if (appCheckStatus.isDebugBuild && !appCheckStatus.localDebugToken.isNullOrBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(appCheckStatus.localDebugToken.trim()))
+                                    onShowMessage("Debug UUID copied. Paste into Firebase Console -> App Check -> Apps -> Manage debug tokens -> Value.")
+                                },
+                                border = BorderStroke(1.dp, WarningYellow.copy(alpha = 0.7f)),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.ContentCopy, null, tint = WarningYellow, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Copy UUID", color = WarningYellow)
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -435,11 +581,13 @@ fun AiCeoDashboardContent(
                                                 onShowMessage("AI CEO audit complete!")
                                             } catch (e: TimeoutCancellationException) {
                                                 auditError = "AI CEO timed out. Please retry."
+                                                Log.e("AiCeoDashboard", "Audit timed out", e)
                                             } catch (e: CancellationException) {
                                                 throw e
                                             } catch (e: Exception) {
-                                                val msg = e.localizedMessage ?: "AI CEO analysis failed."
+                                                val msg = AiCeoService.formatError(e)
                                                 auditError = msg
+                                                Log.e("AiCeoDashboard", "Audit failed: $msg", e)
                                                 if (AiCeoService.isAppCheckError(e)) {
                                                     appCheckBannerMsg = msg
                                                 }
@@ -477,6 +625,52 @@ fun AiCeoDashboardContent(
                                 )
                             }
 
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (!hasRoomManager) {
+                                            val tpl = STARTER_EMPLOYEES.first()
+                                            onCreateAiEmployee(tpl.name, tpl.roleTitle, tpl.specialty, tpl.instructions, tpl.monthlySalary)
+                                            subTab = 2
+                                        } else {
+                                            showCreateRoomDialog = true
+                                        }
+                                    },
+                                    enabled = !isBusy,
+                                    border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.7f)),
+                                    modifier = Modifier.weight(1f).testTag("ai_ceo_room_staff_button")
+                                ) {
+                                    Icon(Icons.Default.SportsEsports, null, tint = TacticalCyan, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (hasRoomManager) "Make Custom Room" else "Hire Room Staff", color = TacticalCyan, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = runConnectionTest,
+                                    enabled = !testingConnection,
+                                    border = BorderStroke(1.dp, BorderSteel),
+                                    modifier = Modifier.testTag("ai_ceo_test_connection_button")
+                                ) {
+                                    if (testingConnection) {
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = TextPrimary)
+                                    } else {
+                                        Icon(Icons.Default.Refresh, null, tint = TextSecondary, modifier = Modifier.size(16.dp))
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Test AI", color = TextSecondary)
+                                }
+                            }
+
+                            connectionStatusMsg?.let { status ->
+                                Text(
+                                    text = status,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (status.startsWith("Connected!")) EmeraldWin else WarningYellow
+                                )
+                            }
+
                             auditError?.let { err ->
                                 Text(err, style = MaterialTheme.typography.bodySmall, color = CrimsonFire)
                             }
@@ -484,49 +678,7 @@ fun AiCeoDashboardContent(
                     }
                 }
 
-                // App Check diagnostic banner (shown when an App Check/403 error happens OR debug token wasn't injected)
-                if (appCheckBannerMsg != null || (appCheckStatus.isDebugBuild && !appCheckStatus.intentTokenPresent)) {
-                    item {
-                        Surface(
-                            color = WarningYellow.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, WarningYellow.copy(alpha = 0.6f)),
-                            modifier = Modifier.fillMaxWidth().testTag("app_check_status_banner")
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(Icons.Default.Warning, null, tint = WarningYellow, modifier = Modifier.size(18.dp))
-                                    Text("App Check Token Status", style = MaterialTheme.typography.titleSmall, color = WarningYellow, fontWeight = FontWeight.Bold)
-                                }
-                                Text(
-                                    text = appCheckBannerMsg?.let { "$it\n${appCheckStatus.summary}" } ?: appCheckStatus.summary,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextPrimary
-                                )
-                                if (appCheckStatus.isDebugBuild && !appCheckStatus.localDebugToken.isNullOrBlank()) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            clipboard.setText(AnnotatedString(appCheckStatus.localDebugToken))
-                                            onShowMessage("Debug UUID copied. Add it in Firebase Console -> App Check -> Manage debug tokens.")
-                                        },
-                                        border = BorderStroke(1.dp, WarningYellow.copy(alpha = 0.7f)),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Icon(Icons.Default.ContentCopy, null, tint = WarningYellow, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Copy Debug Token UUID", color = WarningYellow)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                // (App Check diagnostic banner is rendered above the sub-tab content so every tab shows it.)
 
                 // Daily Nepali Briefing Card
                 item {
@@ -836,12 +988,14 @@ fun AiCeoDashboardContent(
                                     }
                                 } catch (e: TimeoutCancellationException) {
                                     chatError = "AI CEO timed out. Please try again."
+                                    Log.e("AiCeoDashboard", "Chat timed out", e)
                                     chatHistory.removeAt(replyIdx)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
-                                    val msg = e.localizedMessage ?: "Failed to reach AI CEO."
+                                    val msg = AiCeoService.formatError(e)
                                     chatError = msg
+                                    Log.e("AiCeoDashboard", "Chat failed: $msg", e)
                                     if (AiCeoService.isAppCheckError(e)) {
                                         appCheckBannerMsg = msg
                                     }
@@ -1038,6 +1192,30 @@ fun AiCeoDashboardContent(
                                         Icon(Icons.Default.DeleteOutline, contentDescription = "Delete AI employee", tint = CrimsonFire)
                                     }
                                 }
+                                if (emp.parsedSpecialty == AiEmployeeSpecialty.ROOM_MANAGER) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { showCreateRoomDialog = true },
+                                            enabled = !isBusy,
+                                            border = BorderStroke(1.dp, SolarAmber.copy(alpha = 0.7f)),
+                                            modifier = Modifier.weight(1f).testTag("room_manager_create_room_button")
+                                        ) {
+                                            Icon(Icons.Default.Add, null, tint = SolarAmber, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Make Custom Room", color = SolarAmber, fontWeight = FontWeight.Bold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = onOpenManageRooms,
+                                            border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.7f)),
+                                            modifier = Modifier.testTag("room_manager_open_staff_rooms_button")
+                                        ) {
+                                            Text("Manage", color = TacticalCyan)
+                                        }
+                                    }
+                                }
                                 val displayedReport = if (isRunning) streamingEmployeeText else emp.lastReport
                                 AnimatedVisibility(visible = showReport && displayedReport.isNotBlank()) {
                                     Surface(
@@ -1090,6 +1268,16 @@ fun AiCeoDashboardContent(
             onSaveDailyBriefing = saveDailyBriefing,
             onAppCheckError = { msg -> appCheckBannerMsg = msg },
             onDismiss = { showVoiceCall = false }
+        )
+    }
+
+    if (showCreateRoomDialog) {
+        AiCreateCustomRoomDialog(
+            ceoService = ceoService,
+            snapshotText = healthSnapshot.promptSummary,
+            onCreateRoom = { params -> onCreateCustomRoom(params) },
+            onAppCheckError = { msg -> appCheckBannerMsg = msg },
+            onDismiss = { showCreateRoomDialog = false }
         )
     }
 

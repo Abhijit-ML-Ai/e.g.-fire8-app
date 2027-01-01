@@ -1177,7 +1177,7 @@ service cloud.firestore {
     function isValidAiEmployee(data) {
       return data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
              data.roleTitle is string && data.roleTitle.size() >= 2 && data.roleTitle.size() <= 80 &&
-             data.specialty in ['GROWTH', 'BUG_FIX', 'PROOF_AUDIT', 'SUPPORT', 'FINANCE', 'RETENTION', 'CUSTOM'] &&
+             data.specialty in ['ROOM_MANAGER', 'GROWTH', 'BUG_FIX', 'PROOF_AUDIT', 'SUPPORT', 'FINANCE', 'RETENTION', 'CUSTOM'] &&
              data.instructions is string && data.instructions.size() >= 5 && data.instructions.size() <= 1500 &&
              data.lastReport is string && data.lastReport.size() <= 4000 &&
              data.status in ['ACTIVE', 'PAUSED'] &&

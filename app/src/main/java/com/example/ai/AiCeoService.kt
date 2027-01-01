@@ -59,15 +59,54 @@ data class EmployeeDraft(
     val instructions: String
 )
 
+data class CustomRoomDraft(
+    val title: String,
+    val mode: String, // FULL_MAP or CLASH_SQUAD
+    val mapName: String,
+    val teamType: String, // SOLO, DUO, SQUAD, 1v1, 2v2, 3v3, 4v4
+    val entryFee: Long,
+    val perKillReward: Long,
+    val commissionPercent: Long,
+    val winningPrize: Long,
+    val maxSlots: Long,
+    val scheduledTimeText: String,
+    val rulesSummary: String
+)
+
 class AiCeoService {
 
     companion object {
         fun isAppCheckError(error: Throwable?): Boolean {
-            val msg = error?.message.orEmpty().lowercase()
-            return "app check" in msg ||
-                "appcheck" in msg ||
-                "attestation" in msg ||
-                ("403" in msg && ("token" in msg || "firebase" in msg || "permission" in msg))
+            var current = error
+            var depth = 0
+            while (current != null && depth < 6) {
+                val cls = current::class.java.simpleName.lowercase()
+                val msg = current.message.orEmpty().lowercase()
+                if ("appcheck" in cls ||
+                    "app check" in msg ||
+                    "appcheck" in msg ||
+                    "attestation" in msg ||
+                    "placeholder" in msg ||
+                    ("invalid" in msg && "token" in msg) ||
+                    ("enforced" in msg && "token" in msg) ||
+                    ("403" in msg && ("token" in msg || "firebase" in msg || "permission" in msg || "unauthenticated" in msg)) ||
+                    ("unauthenticated" in msg && "firebase" in msg)
+                ) {
+                    return true
+                }
+                current = current.cause
+                depth += 1
+            }
+            return false
+        }
+
+        fun formatError(error: Throwable?): String {
+            if (error == null) return "Unknown error"
+            val cls = error::class.java.simpleName
+            val msg = error.message?.trim().orEmpty().ifBlank { error.localizedMessage?.trim().orEmpty() }
+                .ifBlank { "No message returned" }
+            val cause = error.cause?.message?.trim()?.takeIf { it.isNotBlank() && it != msg }
+            return if (cause != null) "$cls: $msg (Cause: $cause)" else "$cls: $msg"
         }
     }
 
@@ -75,10 +114,10 @@ class AiCeoService {
         text(
             "You are the AI CEO of Fire8, an esports Free Fire tournament app (Full Map & Clash Squad) " +
                 "operating in Nepal with eSewa deposits/withdrawals, Bank QR deposits, referral bonuses, " +
-                "proof verification, AI team payroll, and Admin/Staff moderation. " +
+                "proof verification, Custom Room Staff AI (ROOM_MANAGER), AI team payroll, and Admin/Staff moderation. " +
                 "Give sharp, practical, concise, data-driven advice based ONLY on the real Fire8 live snapshot provided. " +
                 "Never invent fake metrics or claim you silently modified server code; instead provide exact bug diagnoses, " +
-                "config recommendations, profit/loss insights, and actionable playbooks the Admin can apply immediately. " +
+                "config recommendations, profit/loss insights, custom room plans, and actionable playbooks the Admin can apply immediately. " +
                 "When asked to respond in Nepali, speak natural, warm, respectful everyday Nepali (Devanagari script) " +
                 "like a real trusted co-founder/CEO in Nepal."
         )
@@ -141,6 +180,22 @@ class AiCeoService {
             }
         )
 
+    private val roomDraftSchema = Schema.obj(
+        properties = mapOf(
+            "title" to Schema.string(description = "Exciting short Free Fire custom room title, max 45 chars"),
+            "mode" to Schema.enumeration(values = listOf("FULL_MAP", "CLASH_SQUAD")),
+            "mapName" to Schema.enumeration(values = listOf("Bermuda", "Purgatory", "Kalahari", "Alpine", "NeXTerra")),
+            "teamType" to Schema.string(description = "SOLO/DUO/SQUAD for FULL_MAP or 1v1/2v2/3v3/4v4 for CLASH_SQUAD"),
+            "entryFee" to Schema.integer(description = "Entry fee in INR/NPR between 10 and 500"),
+            "perKillReward" to Schema.integer(description = "Per-kill reward (0 for CLASH_SQUAD)"),
+            "commissionPercent" to Schema.integer(description = "Platform commission percent (10-30)"),
+            "winningPrize" to Schema.integer(description = "Booyah or winner prize pool"),
+            "maxSlots" to Schema.integer(description = "48/24/12 for FULL_MAP or 2 for CLASH_SQUAD"),
+            "scheduledTimeText" to Schema.string(description = "Suggested peak time, e.g. Today 8:00 PM NPT"),
+            "rulesSummary" to Schema.string(description = "Short clear custom room rules (1-2 lines)")
+        )
+    )
+
     private val primaryTextModel by lazy { createTextModel(PRIMARY_MODEL, ThinkingLevel.LOW) }
     private val fallbackTextModel by lazy { createTextModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL) }
 
@@ -149,6 +204,9 @@ class AiCeoService {
 
     private val primaryEmployeeModel by lazy { createJsonModel(PRIMARY_MODEL, ThinkingLevel.LOW, employeeSchema) }
     private val fallbackEmployeeModel by lazy { createJsonModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, employeeSchema) }
+
+    private val primaryRoomModel by lazy { createJsonModel(PRIMARY_MODEL, ThinkingLevel.LOW, roomDraftSchema) }
+    private val fallbackRoomModel by lazy { createJsonModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, roomDraftSchema) }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) return true
@@ -173,7 +231,10 @@ class AiCeoService {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) throw e
+            if (!isTransientAiFailure(e)) {
+                Log.e(TAG, "Primary model failed with non-transient error", e)
+                throw e
+            }
             Log.w(TAG, "Primary model hit transient error; failing over to $FALLBACK_MODEL", e)
         }
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
@@ -262,6 +323,62 @@ class AiCeoService {
             specialty = AiEmployeeSpecialty.from(obj.optString("specialty")),
             instructions = obj.optString("instructions").trim().take(1500)
                 .ifBlank { "Monitor Fire8 operations, flag bottlenecks, and suggest actionable fixes." }
+        )
+    }
+
+    suspend fun pingCheck(): String {
+        val reply = runWithFallback(primaryTextModel, fallbackTextModel) { model ->
+            val sb = StringBuilder()
+            model.generateContentStream("Reply with just: OK").collect { chunk ->
+                chunk.text?.let { sb.append(it) }
+            }
+            sb.toString().trim()
+        }
+        if (reply.isBlank()) throw IllegalStateException("AI returned an empty reply.")
+        return reply.take(40)
+    }
+
+    suspend fun draftCustomRoom(goal: String, preferredMode: String, snapshotText: String): CustomRoomDraft {
+        val prompt = buildString {
+            appendLine("Design one profitable, player-friendly Free Fire custom room for Fire8 Nepal.")
+            appendLine("Preferred mode: $preferredMode")
+            appendLine("Admin note: ${goal.ifBlank { "Peak-time popular room" }}")
+            appendLine()
+            appendLine("LIVE FIRE8 DATA:")
+            appendLine(snapshotText)
+        }
+        val rawJson = runWithFallback(primaryRoomModel, fallbackRoomModel) { model ->
+            val sb = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                chunk.text?.let { sb.append(it) }
+            }
+            sb.toString()
+        }
+        if (rawJson.isBlank()) throw IllegalStateException("AI returned an empty custom room draft.")
+        val obj = JSONObject(rawJson)
+        val mode = if (obj.optString("mode").equals("CLASH_SQUAD", ignoreCase = true)) "CLASH_SQUAD" else "FULL_MAP"
+        val mapName = obj.optString("mapName", "Bermuda").ifBlank { "Bermuda" }
+        val teamType = obj.optString("teamType", if (mode == "CLASH_SQUAD") "1v1" else "SOLO").ifBlank {
+            if (mode == "CLASH_SQUAD") "1v1" else "SOLO"
+        }
+        val entryFee = obj.optLong("entryFee", 30L).coerceIn(10L, 500L)
+        val maxSlots = obj.optLong("maxSlots", if (mode == "CLASH_SQUAD") 2L else 48L).coerceIn(2L, 48L)
+        val comm = obj.optLong("commissionPercent", 20L).coerceIn(10L, 35L)
+        val pool = entryFee * maxSlots * (100L - comm) / 100L
+        val perKill = if (mode == "CLASH_SQUAD") 0L else obj.optLong("perKillReward", 10L).coerceIn(0L, entryFee)
+        val winPrize = obj.optLong("winningPrize", pool).coerceIn(entryFee, (pool * 2).coerceAtLeast(entryFee))
+        return CustomRoomDraft(
+            title = obj.optString("title", "Fire8 Peak $mapName Room").trim().take(50),
+            mode = mode,
+            mapName = mapName,
+            teamType = teamType,
+            entryFee = entryFee,
+            perKillReward = perKill,
+            commissionPercent = comm,
+            winningPrize = winPrize,
+            maxSlots = maxSlots,
+            scheduledTimeText = obj.optString("scheduledTimeText", "Today 8:00 PM NPT").trim().take(40),
+            rulesSummary = obj.optString("rulesSummary", "Mobile only. No hacks/teaming. Join with registered IGN & UID.").trim().take(240)
         )
     }
 

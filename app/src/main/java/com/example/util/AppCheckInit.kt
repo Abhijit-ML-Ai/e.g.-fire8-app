@@ -8,6 +8,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
+import kotlinx.coroutines.tasks.await
 
 private const val TAG = "AppCheckInit"
 
@@ -22,6 +23,13 @@ data class AppCheckStatus(
     val localDebugToken: String?,
     val recaptchaConfigured: Boolean,
     val summary: String
+)
+
+data class AppCheckVerifyResult(
+    val isOk: Boolean,
+    val summary: String,
+    val debugToken: String?,
+    val isDebugBuild: Boolean
 )
 
 object AppCheckDiagnostics {
@@ -48,12 +56,14 @@ object AppCheckDiagnostics {
                 val persistenceKey = FirebaseApp.getInstance().persistenceKey
                 context.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
                     .getString(DEBUG_SECRET_KEY, null)
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
             }.getOrNull()
             val summary = when {
                 !lastInitError.isNullOrBlank() -> "App Check init error: $lastInitError"
                 lastIntentTokenPresent -> "Debug token received from launch intent."
-                !localToken.isNullOrBlank() -> "Debug build running with local UUID. Register it in Firebase Console -> App Check if running outside AI Studio preview."
-                else -> "No debug token received yet. Launch via AI Studio preview or register your debug UUID in Firebase Console -> App Check."
+                !localToken.isNullOrBlank() -> "This debug APK generated a local UUID that isn't registered yet. Copy it below and add it in Firebase Console → App Check → Manage debug tokens, or install a Release APK (uses reCAPTCHA automatically)."
+                else -> "No debug token found yet. Register your debug UUID in Firebase Console → App Check → Manage debug tokens, or install a Release APK."
             }
             return AppCheckStatus(
                 isDebugBuild = true,
@@ -77,6 +87,31 @@ object AppCheckDiagnostics {
                 localDebugToken = null,
                 recaptchaConfigured = configured,
                 summary = summary
+            )
+        }
+    }
+
+    suspend fun verifyTokenNow(context: Context): AppCheckVerifyResult {
+        val status = inspect(context)
+        return try {
+            val result = FirebaseAppCheck.getInstance().getAppCheckToken(true).await()
+            val expiresInMin = ((result.expireTimeMillis - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
+            AppCheckVerifyResult(
+                isOk = true,
+                summary = "App Check token verified (${if (status.isDebugBuild) "Debug" else "Release"} build, expires in ${expiresInMin}m).",
+                debugToken = status.localDebugToken,
+                isDebugBuild = status.isDebugBuild
+            )
+        } catch (e: Exception) {
+            val cls = e::class.java.simpleName
+            val msg = e.message.orEmpty().ifBlank { "No error details" }
+            val causeMsg = e.cause?.message?.takeIf { it.isNotBlank() && it != msg }?.let { " | Cause: $it" }.orEmpty()
+            Log.e(TAG, "Forced App Check token refresh failed: $cls: $msg$causeMsg", e)
+            AppCheckVerifyResult(
+                isOk = false,
+                summary = "$cls: $msg$causeMsg",
+                debugToken = status.localDebugToken,
+                isDebugBuild = status.isDebugBuild
             )
         }
     }

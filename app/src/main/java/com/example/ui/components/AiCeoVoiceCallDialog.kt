@@ -2,6 +2,8 @@ package com.example.ui.components
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.util.Log
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Psychology
@@ -42,6 +45,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,8 +63,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -70,6 +76,7 @@ import androidx.core.content.ContextCompat
 import com.example.ai.AiCeoService
 import com.example.ai.AiCeoVoiceEngine
 import com.example.ai.VoiceSupportMode
+import com.example.util.AppCheckDiagnostics
 import com.example.ui.theme.BorderSteel
 import com.example.ui.theme.CarbonSurface
 import com.example.ui.theme.CrimsonFire
@@ -82,6 +89,7 @@ import com.example.ui.theme.TacticalCyan
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WarningYellow
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.content
 import kotlinx.coroutines.CancellationException
@@ -101,6 +109,7 @@ fun AiCeoVoiceCallDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
     var callSeconds by remember { mutableIntStateOf(0) }
@@ -117,6 +126,8 @@ fun AiCeoVoiceCallDialog(
         )
     }
     var callError by remember { mutableStateOf<String?>(null) }
+    var isAppCheckBlocked by remember { mutableStateOf(false) }
+    val appCheckStatus = remember(context, isAppCheckBlocked) { AppCheckDiagnostics.inspect(context) }
     var typedInput by remember { mutableStateOf("") }
     var hasMicPermission by remember {
         mutableStateOf(
@@ -131,6 +142,7 @@ fun AiCeoVoiceCallDialog(
         val clean = spokenText.trim()
         if (clean.isNotEmpty() && !isThinking) {
             callError = null
+            isAppCheckBlocked = false
             isThinking = true
             founderTranscript = if (isBriefing) {
                 if (preferNepali) "आजको दैनिक रिपोर्ट" else "Today's daily briefing"
@@ -173,17 +185,32 @@ fun AiCeoVoiceCallDialog(
                         }
                         voiceHistory.add(content("model") { text(reply) })
                     } else {
-                        callError = if (preferNepali) "AI CEO बाट खाली जवाफ आयो।" else "Empty response from AI CEO."
+                        val emptyMsg = if (preferNepali) "AI CEO बाट खाली जवाफ आयो।" else "Empty response from AI CEO."
+                        ceoSubtitle = emptyMsg
+                        callError = emptyMsg
                     }
                 } catch (e: TimeoutCancellationException) {
-                    callError = if (preferNepali) "कल समय सकियो। फेरि प्रयास गर्नुहोस्।" else "Call timed out. Please retry."
+                    val timeoutMsg = if (preferNepali) "कल समय सकियो। फेरि प्रयास गर्नुहोस्।" else "Call timed out. Please retry."
+                    ceoSubtitle = timeoutMsg
+                    callError = timeoutMsg
+                    Log.e("AiCeoVoiceCall", "Voice call timed out", e)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     val msg = e.localizedMessage ?: "Voice call failed."
-                    callError = msg
+                    Log.e("AiCeoVoiceCall", "Voice call failed", e)
                     if (AiCeoService.isAppCheckError(e)) {
+                        isAppCheckBlocked = true
+                        ceoSubtitle = if (preferNepali) {
+                            "Firebase App Check ले यो फोनको टोकन रोकेको छ। तलको बटनबाट Debug UUID कपी गरी Firebase Console -> App Check -> Apps -> Manage debug tokens मा थप्नुहोस्।"
+                        } else {
+                            "Firebase App Check blocked this phone's token. Copy the Debug UUID below and add it in Firebase Console -> App Check -> Apps -> Manage debug tokens."
+                        }
+                        callError = msg
                         onAppCheckError(msg)
+                    } else {
+                        ceoSubtitle = if (preferNepali) "जवाफ लिन सकिएन। फेरि प्रयास गर्नुहोस्।" else "Could not get a reply. Please try again."
+                        callError = msg
                     }
                 } finally {
                     isThinking = false
@@ -461,6 +488,24 @@ fun AiCeoVoiceCallDialog(
                             callError?.let { err ->
                                 Spacer(Modifier.height(4.dp))
                                 Text(err, style = MaterialTheme.typography.bodySmall, color = CrimsonFire)
+                            }
+                            if (isAppCheckBlocked && appCheckStatus.isDebugBuild && !appCheckStatus.localDebugToken.isNullOrBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(appCheckStatus.localDebugToken))
+                                        Toast.makeText(
+                                            context,
+                                            "Debug UUID copied! Add it in App Check -> Apps -> Manage debug tokens.",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    },
+                                    border = BorderStroke(1.dp, WarningYellow.copy(alpha = 0.7f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.ContentCopy, null, tint = WarningYellow, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Copy Debug Token UUID", color = WarningYellow)
+                                }
                             }
                         }
                     }

@@ -720,6 +720,7 @@ data class AdminAlert(
 )
 
 enum class AiEmployeeSpecialty(val key: String, val label: String) {
+    ROOM_MANAGER("ROOM_MANAGER", "Custom Room Staff"),
     GROWTH("GROWTH", "Growth & Virality"),
     BUG_FIX("BUG_FIX", "Bug & QA Fixer"),
     PROOF_AUDIT("PROOF_AUDIT", "Proof Auditor"),

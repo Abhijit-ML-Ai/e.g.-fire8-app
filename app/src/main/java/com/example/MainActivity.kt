@@ -1070,6 +1070,24 @@ private fun ArenaShell(
                             onSaveAiEmployeeReport = vm::saveAiEmployeeReport,
                             onToggleAiEmployeeStatus = vm::toggleAiEmployeeStatus,
                             onDeleteAiEmployee = vm::deleteAiEmployee,
+                            onCreateCustomRoom = { params ->
+                                vm.createTournament(
+                                    title = params.title,
+                                    mode = params.mode,
+                                    mapName = params.mapName,
+                                    teamType = params.teamType,
+                                    entryFee = params.entryFee,
+                                    perKillReward = params.perKillReward,
+                                    commissionPercent = params.commissionPercent,
+                                    winningPrize = params.winningPrize,
+                                    maxSlots = params.maxSlots,
+                                    scheduledTimeText = params.scheduledTimeText,
+                                    rulesSummary = params.rulesSummary,
+                                    createdByName = "RoomOps AI",
+                                    creatorRole = "admin"
+                                )
+                            },
+                            onOpenStaffRooms = { currentTabName = ArenaTab.STAFF.name },
                             onShowMessage = showToast
                         )
                         ArenaTab.PROFILE -> ProfileAndPoliciesScreen(

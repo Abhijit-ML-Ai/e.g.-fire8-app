@@ -254,7 +254,7 @@
       "properties": {
         "name": { "type": "string" },
         "roleTitle": { "type": "string" },
-        "specialty": { "type": "string", "enum": ["GROWTH", "BUG_FIX", "PROOF_AUDIT", "SUPPORT", "FINANCE", "RETENTION", "CUSTOM"] },
+        "specialty": { "type": "string", "enum": ["ROOM_MANAGER", "GROWTH", "BUG_FIX", "PROOF_AUDIT", "SUPPORT", "FINANCE", "RETENTION", "CUSTOM"] },
         "instructions": { "type": "string" },
         "lastReport": { "type": "string" },
         "status": { "type": "string", "enum": ["ACTIVE", "PAUSED"] },
