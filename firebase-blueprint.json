@@ -246,6 +246,26 @@
         "txId", "action", "txType", "amount", "playerName", "playerEmail",
         "staffUid", "staffName", "staffEmail", "note", "readByAdmin", "createdAt"
       ]
+    },
+    "AiEmployee": {
+      "title": "AiEmployee",
+      "description": "Admin-only AI employee managed by the AI CEO inside Fire8 Admin Console.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "roleTitle": { "type": "string" },
+        "specialty": { "type": "string", "enum": ["GROWTH", "BUG_FIX", "PROOF_AUDIT", "SUPPORT", "FINANCE", "RETENTION", "CUSTOM"] },
+        "instructions": { "type": "string" },
+        "lastReport": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "PAUSED"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name", "roleTitle", "specialty", "instructions", "lastReport",
+        "status", "createdBy", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -297,6 +317,10 @@
     "/admin_alerts/{alertId}": {
       "schema": { "$ref": "#/entities/AdminAlert" },
       "description": "Admin-only notifications when Staff approves/rejects deposits or rejects withdrawals."
+    },
+    "/ai_employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/AiEmployee" },
+      "description": "Admin-only AI CEO employee roster and mission reports."
     }
   }
 }

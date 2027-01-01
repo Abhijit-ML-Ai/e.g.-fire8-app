@@ -2,6 +2,8 @@ package com.example.data.repository
 
 import com.example.data.firebase.OperationType
 import com.example.data.firebase.handleFirestoreError
+import com.example.data.model.AiEmployee
+import com.example.data.model.AiEmployeeSpecialty
 import com.example.data.model.DisputeCategory
 import com.example.data.model.DisputeStatus
 import com.example.data.model.DisputeTicket
@@ -394,6 +396,111 @@ class ArenaExtraRepository(
         return try {
             requireUserId()
             db.collection("disputes").document(ticket.id).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- ADMIN-ONLY AI CEO EMPLOYEES ---
+
+    fun observeAiEmployees(): Flow<List<AiEmployee>> = flow {
+        emitAll(
+            db.collection("ai_employees")
+                .snapshots()
+                .map { snap ->
+                    snap.documents.mapNotNull { doc ->
+                        doc.toObject(AiEmployee::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    }.sortedByDescending { it.updatedAt?.toDate()?.time ?: it.createdAt?.toDate()?.time ?: 0L }
+                }
+        )
+    }
+
+    suspend fun createAiEmployee(
+        name: String,
+        roleTitle: String,
+        specialty: AiEmployeeSpecialty,
+        instructions: String
+    ): Result<Unit> {
+        val cleanName = name.trim().take(60)
+        val cleanRole = roleTitle.trim().take(80)
+        val cleanInst = instructions.trim().take(1500)
+        if (cleanName.length < 2) return Result.failure(IllegalArgumentException("Employee name needs at least 2 characters."))
+        if (cleanRole.length < 2) return Result.failure(IllegalArgumentException("Role title needs at least 2 characters."))
+        if (cleanInst.length < 5) return Result.failure(IllegalArgumentException("Mission instructions need at least 5 characters."))
+        return try {
+            val uid = requireUserId()
+            val payload = mapOf(
+                "name" to cleanName,
+                "roleTitle" to cleanRole,
+                "specialty" to specialty.key,
+                "instructions" to cleanInst,
+                "lastReport" to "",
+                "status" to "ACTIVE",
+                "createdBy" to uid,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("ai_employees").document().set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "ai_employees")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateAiEmployeeReport(employee: AiEmployee, report: String): Result<Unit> {
+        val path = "ai_employees/${employee.id}"
+        return try {
+            requireUserId()
+            db.collection("ai_employees").document(employee.id)
+                .update(
+                    mapOf(
+                        "lastReport" to report.trim().take(4000),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleAiEmployeeStatus(employee: AiEmployee, active: Boolean): Result<Unit> {
+        val path = "ai_employees/${employee.id}"
+        return try {
+            requireUserId()
+            db.collection("ai_employees").document(employee.id)
+                .update(
+                    mapOf(
+                        "status" to if (active) "ACTIVE" else "PAUSED",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAiEmployee(employee: AiEmployee): Result<Unit> {
+        val path = "ai_employees/${employee.id}"
+        return try {
+            requireUserId()
+            db.collection("ai_employees").document(employee.id).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

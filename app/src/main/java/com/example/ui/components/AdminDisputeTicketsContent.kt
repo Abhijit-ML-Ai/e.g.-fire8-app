@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,6 +37,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.ai.Fire8HealthScanner
+import com.example.data.model.DisputeCategory
 import com.example.data.model.DisputeStatus
 import com.example.data.model.DisputeTicket
 import com.example.ui.theme.BorderSteel
@@ -52,6 +55,21 @@ import com.example.ui.theme.TextSecondary
 import java.text.SimpleDateFormat
 import java.util.Locale
 
+enum class IssueQueueBucket(val label: String) {
+    ALL("All"),
+    ROOM("Room Issues"),
+    WALLET("Wallet / Ref"),
+    DELETION("Deletions"),
+    OTHER("Appeals / Other")
+}
+
+private fun DisputeTicket.bucket(): IssueQueueBucket = when {
+    Fire8HealthScanner.isDeletionTicket(this) -> IssueQueueBucket.DELETION
+    parsedCategory == DisputeCategory.ROOM_ISSUE || parsedCategory == DisputeCategory.MATCH_RESULT -> IssueQueueBucket.ROOM
+    parsedCategory == DisputeCategory.WALLET_DEPOSIT || parsedCategory == DisputeCategory.WITHDRAWAL || parsedCategory == DisputeCategory.REFERRAL -> IssueQueueBucket.WALLET
+    else -> IssueQueueBucket.OTHER
+}
+
 @Composable
 fun AdminDisputeTicketsContent(
     tickets: List<DisputeTicket>,
@@ -60,13 +78,25 @@ fun AdminDisputeTicketsContent(
     canDelete: Boolean = false,
     onDeleteTicket: (DisputeTicket) -> Unit = {}
 ) {
-    var filterStatus by remember { mutableStateOf<DisputeStatus?>(null) }
+    var selectedBucket by remember { mutableStateOf(IssueQueueBucket.ALL) }
+    var showResolved by remember { mutableStateOf(false) }
     var editingTicket by remember { mutableStateOf<DisputeTicket?>(null) }
     var deletingTicket by remember { mutableStateOf<DisputeTicket?>(null) }
     var zoomedProof by remember { mutableStateOf<Pair<DisputeTicket, ImageBitmap>?>(null) }
 
-    val filtered = remember(tickets, filterStatus) {
-        if (filterStatus == null) tickets else tickets.filter { it.parsedStatus == filterStatus }
+    val statusFiltered = remember(tickets, showResolved) {
+        if (showResolved) tickets else tickets.filter {
+            it.parsedStatus == DisputeStatus.OPEN || it.parsedStatus == DisputeStatus.IN_REVIEW
+        }
+    }
+    val roomCount = remember(statusFiltered) { statusFiltered.count { it.bucket() == IssueQueueBucket.ROOM } }
+    val walletCount = remember(statusFiltered) { statusFiltered.count { it.bucket() == IssueQueueBucket.WALLET } }
+    val delCount = remember(statusFiltered) { statusFiltered.count { it.bucket() == IssueQueueBucket.DELETION } }
+    val otherCount = remember(statusFiltered) { statusFiltered.count { it.bucket() == IssueQueueBucket.OTHER } }
+
+    val filtered = remember(statusFiltered, selectedBucket) {
+        if (selectedBucket == IssueQueueBucket.ALL) statusFiltered
+        else statusFiltered.filter { it.bucket() == selectedBucket }
     }
 
     LazyColumn(
@@ -74,22 +104,66 @@ fun AdminDisputeTicketsContent(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Separated Issue Type Filter Row
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    FilterChip(
+                        selected = selectedBucket == IssueQueueBucket.ALL,
+                        onClick = { selectedBucket = IssueQueueBucket.ALL },
+                        label = { Text("All (${statusFiltered.size})") },
+                        modifier = Modifier.testTag("issue_bucket_all")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = selectedBucket == IssueQueueBucket.ROOM,
+                        onClick = { selectedBucket = IssueQueueBucket.ROOM },
+                        label = { Text("Room ($roomCount)") },
+                        modifier = Modifier.testTag("issue_bucket_room")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = selectedBucket == IssueQueueBucket.WALLET,
+                        onClick = { selectedBucket = IssueQueueBucket.WALLET },
+                        label = { Text("Wallet ($walletCount)") },
+                        modifier = Modifier.testTag("issue_bucket_wallet")
+                    )
+                }
+                if (canDelete || delCount > 0) {
+                    item {
+                        FilterChip(
+                            selected = selectedBucket == IssueQueueBucket.DELETION,
+                            onClick = { selectedBucket = IssueQueueBucket.DELETION },
+                            label = { Text("Deletions ($delCount)") },
+                            modifier = Modifier.testTag("issue_bucket_deletion")
+                        )
+                    }
+                }
+                item {
+                    FilterChip(
+                        selected = selectedBucket == IssueQueueBucket.OTHER,
+                        onClick = { selectedBucket = IssueQueueBucket.OTHER },
+                        label = { Text("Other ($otherCount)") },
+                        modifier = Modifier.testTag("issue_bucket_other")
+                    )
+                }
+            }
+        }
+
+        // Open vs Include Resolved Toggle
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(
-                    selected = filterStatus == null,
-                    onClick = { filterStatus = null },
-                    label = { Text("All (${tickets.size})") }
+                    selected = !showResolved,
+                    onClick = { showResolved = false },
+                    label = { Text("Open Queue") }
                 )
                 FilterChip(
-                    selected = filterStatus == DisputeStatus.OPEN,
-                    onClick = { filterStatus = DisputeStatus.OPEN },
-                    label = { Text("Open (${tickets.count { it.parsedStatus == DisputeStatus.OPEN }})") }
-                )
-                FilterChip(
-                    selected = filterStatus == DisputeStatus.RESOLVED,
-                    onClick = { filterStatus = DisputeStatus.RESOLVED },
-                    label = { Text("Resolved") }
+                    selected = showResolved,
+                    onClick = { showResolved = true },
+                    label = { Text("Include Resolved (${tickets.size})") }
                 )
             }
         }
@@ -98,17 +172,23 @@ fun AdminDisputeTicketsContent(
             item {
                 EmptyArenaBox(
                     icon = { Icon(Icons.Default.SupportAgent, null, tint = EmeraldWin, modifier = Modifier.size(36.dp)) },
-                    title = "No user dispute tickets",
-                    subtitle = "Disputes raised by players from Profile or Matches will appear here for review and reply."
+                    title = "Queue is clear",
+                    subtitle = if (selectedBucket == IssueQueueBucket.ALL) {
+                        "Custom room issues, payment tickets, appeals, and deletion requests are separated cleanly here."
+                    } else {
+                        "No ${selectedBucket.label.lowercase()} waiting right now."
+                    }
                 )
             }
         } else {
             items(filtered, key = { it.id }) { ticket ->
-                val statusColor = when (ticket.parsedStatus) {
-                    DisputeStatus.OPEN -> SolarAmber
-                    DisputeStatus.IN_REVIEW -> TacticalCyan
-                    DisputeStatus.RESOLVED -> EmeraldWin
-                    DisputeStatus.REJECTED -> CrimsonFire
+                val isDeletion = Fire8HealthScanner.isDeletionTicket(ticket)
+                val statusColor = when {
+                    isDeletion && ticket.parsedStatus != DisputeStatus.RESOLVED -> CrimsonFire
+                    ticket.parsedStatus == DisputeStatus.OPEN -> SolarAmber
+                    ticket.parsedStatus == DisputeStatus.IN_REVIEW -> TacticalCyan
+                    ticket.parsedStatus == DisputeStatus.RESOLVED -> EmeraldWin
+                    else -> CrimsonFire
                 }
                 val bmp = remember(ticket.proofScreenshotBase64) { decodeQrBase64(ticket.proofScreenshotBase64) }
 
@@ -129,9 +209,9 @@ fun AdminDisputeTicketsContent(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = ticket.parsedCategory.label,
+                                    text = if (isDeletion) "DATA DELETION REQUEST" else ticket.parsedCategory.label.uppercase(),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = TacticalCyan
+                                    color = if (isDeletion) CrimsonFire else TacticalCyan
                                 )
                                 Text(
                                     text = ticket.subject,
@@ -153,13 +233,13 @@ fun AdminDisputeTicketsContent(
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Text(
-                                    "Player: ${ticket.inGameName.ifBlank { "Player" }} (UID: ${ticket.ffUid.ifBlank { "-" }})",
+                                    "${ticket.inGameName.ifBlank { "Player" }} (UID: ${ticket.ffUid.ifBlank { "-" }})",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = TextPrimary
                                 )
-                                Text("Gmail: ${ticket.userEmail}", style = MaterialTheme.typography.bodySmall, color = TacticalCyan)
+                                Text(ticket.userEmail, style = MaterialTheme.typography.bodySmall, color = TacticalCyan)
                                 if (ticket.tournamentTitle.isNotBlank()) {
-                                    Text("Match: ${ticket.tournamentTitle}", style = MaterialTheme.typography.labelSmall, color = SolarAmber)
+                                    Text("Room: ${ticket.tournamentTitle}", style = MaterialTheme.typography.labelSmall, color = SolarAmber)
                                 }
                             }
                         }
@@ -169,8 +249,8 @@ fun AdminDisputeTicketsContent(
                         bmp?.let { image ->
                             ZoomableProofThumbnail(
                                 bitmap = image,
-                                label = "Tap to Zoom",
-                                contentDescription = "Dispute proof from ${ticket.inGameName}",
+                                label = "Zoom Proof",
+                                contentDescription = "Issue proof from ${ticket.inGameName}",
                                 onClick = { zoomedProof = ticket to image },
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -226,7 +306,7 @@ fun AdminDisputeTicketsContent(
 
     zoomedProof?.let { (ticket, bmp) ->
         ZoomableProofDialog(
-            title = "Dispute Proof • ${ticket.subject}",
+            title = "Issue Proof • ${ticket.subject}",
             subtitle = "${ticket.inGameName} • ${ticket.userEmail}",
             bitmap = bmp,
             onDismiss = { zoomedProof = null }
@@ -239,7 +319,7 @@ fun AdminDisputeTicketsContent(
 
         AlertDialog(
             onDismissRequest = { editingTicket = null },
-            title = { Text("Update Dispute Ticket", style = MaterialTheme.typography.headlineSmall, color = TacticalCyan) },
+            title = { Text("Resolve Issue Ticket", style = MaterialTheme.typography.headlineSmall, color = TacticalCyan) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(ticket.subject, style = MaterialTheme.typography.titleSmall, color = SolarAmber)
@@ -288,10 +368,10 @@ fun AdminDisputeTicketsContent(
     deletingTicket?.let { ticket ->
         AlertDialog(
             onDismissRequest = { deletingTicket = null },
-            title = { Text("Delete Dispute Ticket?", style = MaterialTheme.typography.headlineSmall, color = CrimsonFire) },
+            title = { Text("Delete Issue Ticket?", style = MaterialTheme.typography.headlineSmall, color = CrimsonFire) },
             text = {
                 Text(
-                    "Permanently delete \"${ticket.subject}\" from ${ticket.inGameName.ifBlank { ticket.userEmail }}? This cannot be undone.",
+                    "Permanently delete \"${ticket.subject}\" from ${ticket.inGameName.ifBlank { ticket.userEmail }}?",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )

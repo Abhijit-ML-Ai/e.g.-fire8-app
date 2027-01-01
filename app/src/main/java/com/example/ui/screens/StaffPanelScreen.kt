@@ -82,6 +82,7 @@ import com.example.data.model.TransactionType
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WalletTransaction
+import com.example.ui.components.AdminDisputeTicketsContent
 import com.example.ui.components.CompletedMatchCard
 import com.example.ui.components.DisputesReviewContent
 import com.example.ui.components.EmptyArenaBox
@@ -190,17 +191,17 @@ fun StaffPanelScreen(
     onShowMessage: (String) -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var proofsSubTab by remember { mutableIntStateOf(0) } // 0=CS Conflicts, 1=Full Map Kills
+    var bansSubTab by remember { mutableIntStateOf(0) } // 0=Users & Bans, 1=Completed Matches
     val tournaments = (tournamentsState as? UiState.Success)?.data ?: emptyList()
     val completedMatches = (completedMatchesState as? UiState.Success)?.data ?: emptyList()
     val usersById = remember(allUsers) { allUsers.associateBy { it.userId } }
     val pendingTxs = remember(allTransactions) {
         allTransactions.filter { it.parsedStatus == TransactionStatus.PENDING }
     }
+    val proofConflictCount = remember(tournaments) { tournaments.count { it.resultDisputed } }
     val openTicketCount = remember(allDisputes) {
         allDisputes.count { it.parsedStatus == DisputeStatus.OPEN || it.parsedStatus == DisputeStatus.IN_REVIEW }
-    }
-    val disputedCount = remember(tournaments, openTicketCount) {
-        tournaments.count { it.resultDisputed } + openTicketCount
     }
     val bannedUsersCount = remember(allUsers) { allUsers.count { it.isEffectivelyBanned() } }
 
@@ -218,13 +219,8 @@ fun StaffPanelScreen(
             .fillMaxSize()
             .background(ObsidianBg)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text("STAFF PANEL", style = MaterialTheme.typography.headlineMedium, color = TacticalCyan)
-            Text(
-                "Full Map & CS Rooms • Zoom Proof Check • Bans & Wallet",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
         }
 
         PrimaryScrollableTabRow(
@@ -241,15 +237,21 @@ fun StaffPanelScreen(
             Tab(
                 selected = selectedTab == 1,
                 onClick = { selectedTab = 1 },
-                text = { Text("Verify") }
+                text = {
+                    Text(
+                        text = if (proofConflictCount > 0) "Proofs ($proofConflictCount)" else "Proofs",
+                        color = if (proofConflictCount > 0) CrimsonFire else TextSecondary
+                    )
+                },
+                modifier = Modifier.testTag("staff_proofs_tab")
             )
             Tab(
                 selected = selectedTab == 2,
                 onClick = { selectedTab = 2 },
                 text = {
                     Text(
-                        text = "Disputes ($disputedCount)",
-                        color = if (disputedCount > 0) CrimsonFire else TextSecondary
+                        text = if (openTicketCount > 0) "Issues ($openTicketCount)" else "Issues",
+                        color = if (openTicketCount > 0) SolarAmber else TextSecondary
                     )
                 },
                 modifier = Modifier.testTag("staff_disputes_tab")
@@ -257,24 +259,18 @@ fun StaffPanelScreen(
             Tab(
                 selected = selectedTab == 3,
                 onClick = { selectedTab = 3 },
-                text = { Text("Wallet (${pendingTxs.size})") }
+                text = { Text(if (pendingTxs.isNotEmpty()) "Wallet (${pendingTxs.size})" else "Wallet") }
             )
             Tab(
                 selected = selectedTab == 4,
                 onClick = { selectedTab = 4 },
                 text = {
                     Text(
-                        text = "Bans ($bannedUsersCount)",
+                        text = if (bannedUsersCount > 0) "Bans ($bannedUsersCount)" else "Bans",
                         color = if (bannedUsersCount > 0) WarningYellow else TextSecondary
                     )
                 },
                 modifier = Modifier.testTag("staff_bans_tab")
-            )
-            Tab(
-                selected = selectedTab == 5,
-                onClick = { selectedTab = 5 },
-                text = { Text("Completed (${completedMatches.size})") },
-                modifier = Modifier.testTag("staff_completed_tab")
             )
         }
 
@@ -356,6 +352,7 @@ fun StaffPanelScreen(
                                 onOpenKills = {
                                     onSelectTournament(tour.id)
                                     killMatch = tour
+                                    proofsSubTab = 1
                                     selectedTab = 1
                                 }
                             )
@@ -364,7 +361,38 @@ fun StaffPanelScreen(
                 }
             }
 
-            1 -> {
+            1 -> Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = proofsSubTab == 0,
+                        onClick = { proofsSubTab = 0 },
+                        label = { Text(if (proofConflictCount > 0) "CS Proofs ($proofConflictCount)" else "CS Proofs") },
+                        modifier = Modifier.testTag("staff_cs_proofs_chip")
+                    )
+                    FilterChip(
+                        selected = proofsSubTab == 1,
+                        onClick = { proofsSubTab = 1 },
+                        label = { Text("Full Map Kills") },
+                        modifier = Modifier.testTag("staff_kills_chip")
+                    )
+                }
+                if (proofsSubTab == 0) {
+                    DisputesReviewContent(
+                        panelTitle = "STAFF",
+                        tournaments = tournaments,
+                        allUsers = allUsers,
+                        selectedRegistrations = selectedRegistrations,
+                        isBusy = isBusy,
+                        onSelectTournament = onSelectTournament,
+                        onCreditFullWinnerPrize = onCreditFullWinnerPrize,
+                        onPenalizeFakeScreenshot = onPenalizeFakeScreenshot
+                    )
+                } else {
                 val activeMatch = killMatch ?: tournaments.firstOrNull()
                 LaunchedEffect(activeMatch?.id) {
                     if (activeMatch != null) {
@@ -503,19 +531,14 @@ fun StaffPanelScreen(
                         }
                     }
                 }
+                }
             }
 
-            2 -> DisputesReviewContent(
-                panelTitle = "STAFF",
-                tournaments = tournaments,
-                allUsers = allUsers,
-                selectedRegistrations = selectedRegistrations,
+            2 -> AdminDisputeTicketsContent(
+                tickets = allDisputes,
                 isBusy = isBusy,
-                onSelectTournament = onSelectTournament,
-                onCreditFullWinnerPrize = onCreditFullWinnerPrize,
-                onPenalizeFakeScreenshot = onPenalizeFakeScreenshot,
-                allDisputes = allDisputes,
-                onUpdateDispute = onUpdateDispute
+                onUpdateTicket = onUpdateDispute,
+                canDelete = false
             )
 
             3 -> WalletApprovalQueueContent(
@@ -528,7 +551,49 @@ fun StaffPanelScreen(
                 allUsers = allUsers
             )
 
-            4 -> {
+            4 -> Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = bansSubTab == 0,
+                        onClick = { bansSubTab = 0 },
+                        label = { Text(if (bannedUsersCount > 0) "Users ($bannedUsersCount banned)" else "Users & Bans") }
+                    )
+                    FilterChip(
+                        selected = bansSubTab == 1,
+                        onClick = { bansSubTab = 1 },
+                        label = { Text("Completed (${completedMatches.size})") },
+                        modifier = Modifier.testTag("staff_completed_tab")
+                    )
+                }
+                if (bansSubTab == 1) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (completedMatches.isEmpty()) {
+                            item {
+                                EmptyArenaBox(
+                                    icon = { Icon(Icons.Default.Check, null, tint = TacticalCyan, modifier = Modifier.size(36.dp)) },
+                                    title = "No completed matches yet",
+                                    subtitle = "Settled matches archive here automatically."
+                                )
+                            }
+                        } else {
+                            items(completedMatches, key = { "staff_completed_${it.id}" }) { match ->
+                                CompletedMatchCard(
+                                    match = match,
+                                    showPrivatePlayerView = false
+                                )
+                            }
+                        }
+                    }
+                } else {
                 val sortedUsers = remember(allUsers) {
                     allUsers.sortedWith(
                         compareByDescending<UserProfile> { it.isEffectivelyBanned() }
@@ -659,30 +724,6 @@ fun StaffPanelScreen(
                         }
                     }
                 }
-            }
-
-            5 -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (completedMatches.isEmpty()) {
-                        item {
-                            EmptyArenaBox(
-                                icon = { Icon(Icons.Default.Check, null, tint = TacticalCyan, modifier = Modifier.size(36.dp)) },
-                                title = "No completed matches archived yet",
-                                subtitle = "Once Full Map or Clash Squad winners receive all coins, matches move here and active rooms auto-delete."
-                            )
-                        }
-                    } else {
-                        items(completedMatches, key = { "staff_completed_${it.id}" }) { match ->
-                            CompletedMatchCard(
-                                match = match,
-                                showPrivatePlayerView = false
-                            )
-                        }
-                    }
                 }
             }
         }

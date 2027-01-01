@@ -718,3 +718,37 @@ data class AdminAlert(
     val readByAdmin: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null
 )
+
+enum class AiEmployeeSpecialty(val key: String, val label: String) {
+    GROWTH("GROWTH", "Growth & Virality"),
+    BUG_FIX("BUG_FIX", "Bug & QA Fixer"),
+    PROOF_AUDIT("PROOF_AUDIT", "Proof Auditor"),
+    SUPPORT("SUPPORT", "Support Lead"),
+    FINANCE("FINANCE", "Revenue & Wallet"),
+    RETENTION("RETENTION", "Player Retention"),
+    CUSTOM("CUSTOM", "Custom Role");
+
+    companion object {
+        fun from(raw: String?): AiEmployeeSpecialty =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: CUSTOM
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class AiEmployee(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val roleTitle: String = "",
+    val specialty: String = AiEmployeeSpecialty.GROWTH.key,
+    val instructions: String = "",
+    val lastReport: String = "",
+    val status: String = "ACTIVE",
+    val createdBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val parsedSpecialty: AiEmployeeSpecialty get() = AiEmployeeSpecialty.from(specialty)
+    val isActive: Boolean get() = status.equals("ACTIVE", ignoreCase = true)
+}
+

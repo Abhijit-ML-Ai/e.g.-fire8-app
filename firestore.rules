@@ -1172,5 +1172,39 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly(['readByAdmin']) &&
                        incoming().readByAdmin is bool;
     }
+
+    // 11. Admin-only AI CEO Employees roster (ONLY Admin can read, create, update, or delete)
+    function isValidAiEmployee(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+             data.roleTitle is string && data.roleTitle.size() >= 2 && data.roleTitle.size() <= 80 &&
+             data.specialty in ['GROWTH', 'BUG_FIX', 'PROOF_AUDIT', 'SUPPORT', 'FINANCE', 'RETENTION', 'CUSTOM'] &&
+             data.instructions is string && data.instructions.size() >= 5 && data.instructions.size() <= 1500 &&
+             data.lastReport is string && data.lastReport.size() <= 4000 &&
+             data.status in ['ACTIVE', 'PAUSED'] &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             data.keys().hasAll([
+               'name', 'roleTitle', 'specialty', 'instructions', 'lastReport',
+               'status', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'name', 'roleTitle', 'specialty', 'instructions', 'lastReport',
+               'status', 'createdBy', 'createdAt', 'updatedAt'
+             ]);
+    }
+
+    match /ai_employees/{employeeId} {
+      allow get, list, delete: if isAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(employeeId) &&
+                       isValidAiEmployee(incoming()) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isAdmin() &&
+                       isValidId(employeeId) &&
+                       isValidAiEmployee(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt;
+    }
   }
 }

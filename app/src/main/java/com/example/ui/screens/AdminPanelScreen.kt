@@ -83,10 +83,15 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Switch
 import com.example.BuildConfig
+import com.example.ai.HealthJumpTarget
+import com.example.data.model.AiEmployee
+import com.example.data.model.AiEmployeeSpecialty
 import com.example.data.model.TournamentMode
 import com.example.data.model.TournamentStatus
+import com.example.ui.components.AdminDisputeTicketsContent
 import com.example.ui.components.AdminSignedAgreementsContent
 import com.example.ui.components.AdminStaffAlertsContent
+import com.example.ui.components.AiCeoDashboardContent
 import com.example.ui.components.BankQrCard
 import com.example.ui.components.DailyFinanceReportCard
 import com.example.ui.components.DisputesReviewContent
@@ -149,20 +154,27 @@ fun AdminPanelScreen(
     onMarkAdminAlertRead: (String) -> Unit = {},
     onClearAdminAlerts: (List<String>) -> Unit = {},
     openAlertsSignal: Int = 0,
+    aiEmployees: List<AiEmployee> = emptyList(),
+    onCreateAiEmployee: (String, String, AiEmployeeSpecialty, String) -> Unit = { _, _, _, _ -> },
+    onSaveAiEmployeeReport: (AiEmployee, String) -> Unit = { _, _ -> },
+    onToggleAiEmployeeStatus: (AiEmployee, Boolean) -> Unit = { _, _ -> },
+    onDeleteAiEmployee: (AiEmployee) -> Unit = {},
     onShowMessage: (String) -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var proofsSubTab by remember { mutableIntStateOf(0) } // 0=CS Conflicts, 1=Full Map Kills
+    var usersSubTab by remember { mutableIntStateOf(0) } // 0=Users & Staff, 1=Agreements
+    var setupSubTab by remember { mutableIntStateOf(0) } // 0=Fees & QR, 1=Update, 2=Policies
+
     LaunchedEffect(openAlertsSignal) {
         if (openAlertsSignal > 0) {
-            selectedTab = 8
+            selectedTab = 5
         }
     }
     val allTournaments = (tournamentsState as? UiState.Success)?.data ?: emptyList()
+    val proofConflictCount = remember(allTournaments) { allTournaments.count { it.resultDisputed } }
     val openTicketCount = remember(allDisputes) {
         allDisputes.count { it.parsedStatus == DisputeStatus.OPEN || it.parsedStatus == DisputeStatus.IN_REVIEW }
-    }
-    val disputedCount = remember(allTournaments, openTicketCount) {
-        allTournaments.count { it.resultDisputed } + openTicketCount
     }
     val pendingWalletCount = remember(allTransactions) {
         allTransactions.count { it.parsedStatus == TransactionStatus.PENDING }
@@ -176,13 +188,8 @@ fun AdminPanelScreen(
             .fillMaxSize()
             .background(ObsidianBg)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text("ADMIN CONSOLE", style = MaterialTheme.typography.headlineMedium, color = CrimsonFire)
-            Text(
-                "Economics • Users • Wallet • Disputes • Agreements • Alerts",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
         }
 
         PrimaryScrollableTabRow(
@@ -191,66 +198,129 @@ fun AdminPanelScreen(
             contentColor = CrimsonFire,
             edgePadding = 12.dp
         ) {
-            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Economics") })
-            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Users (${allUsers.size})") })
+            Tab(
+                selected = selectedTab == 0,
+                onClick = { selectedTab = 0 },
+                text = { Text("AI CEO") },
+                modifier = Modifier.testTag("admin_ai_ceo_tab")
+            )
+            Tab(
+                selected = selectedTab == 1,
+                onClick = { selectedTab = 1 },
+                text = { Text(if (proofConflictCount > 0) "Proofs ($proofConflictCount)" else "Proofs") },
+                modifier = Modifier.testTag("admin_proofs_tab")
+            )
             Tab(
                 selected = selectedTab == 2,
                 onClick = { selectedTab = 2 },
-                text = { Text("Wallet ($pendingWalletCount)") },
-                modifier = Modifier.testTag("admin_wallet_tab")
+                text = { Text(if (openTicketCount > 0) "Issues ($openTicketCount)" else "Issues") },
+                modifier = Modifier.testTag("admin_disputes_tab")
             )
             Tab(
                 selected = selectedTab == 3,
                 onClick = { selectedTab = 3 },
-                text = { Text(if (disputedCount > 0) "Disputes ($disputedCount)" else "Disputes") },
-                modifier = Modifier.testTag("admin_disputes_tab")
+                text = { Text(if (pendingWalletCount > 0) "Wallet ($pendingWalletCount)" else "Wallet") },
+                modifier = Modifier.testTag("admin_wallet_tab")
             )
-            Tab(selected = selectedTab == 4, onClick = { selectedTab = 4 }, text = { Text("Policies") })
+            Tab(
+                selected = selectedTab == 4,
+                onClick = { selectedTab = 4 },
+                text = { Text("Users") },
+                modifier = Modifier.testTag("admin_users_tab")
+            )
             Tab(
                 selected = selectedTab == 5,
                 onClick = { selectedTab = 5 },
-                text = { Text("Full Map") },
-                modifier = Modifier.testTag("admin_full_map_tab")
+                text = { Text(if (unreadAlertCount > 0) "Alerts ($unreadAlertCount)" else "Alerts") },
+                modifier = Modifier.testTag("admin_alerts_tab")
             )
             Tab(
                 selected = selectedTab == 6,
                 onClick = { selectedTab = 6 },
-                text = { Text(if (appConfig.updateEnabled) "Update ON" else "Update") },
-                modifier = Modifier.testTag("admin_update_tab")
-            )
-            Tab(
-                selected = selectedTab == 7,
-                onClick = { selectedTab = 7 },
-                text = { Text("Agreements") },
-                modifier = Modifier.testTag("admin_agreements_tab")
-            )
-            Tab(
-                selected = selectedTab == 8,
-                onClick = { selectedTab = 8 },
-                text = { Text(if (unreadAlertCount > 0) "Alerts ($unreadAlertCount)" else "Alerts") },
-                modifier = Modifier.testTag("admin_alerts_tab")
+                text = { Text("Setup") },
+                modifier = Modifier.testTag("admin_setup_tab")
             )
         }
 
         when (selectedTab) {
-            0 -> EconomicsConfigTab(
+            0 -> AiCeoDashboardContent(
                 appConfig = appConfig,
-                allTransactions = allTransactions,
-                isBusy = isBusy,
-                onSaveConfig = onSaveConfig
-            )
-            1 -> UsersManagementTab(
                 allUsers = allUsers,
-                staffEmails = staffEmails,
+                tournaments = allTournaments,
+                allTransactions = allTransactions,
+                allDisputes = allDisputes,
+                aiEmployees = aiEmployees,
                 isBusy = isBusy,
-                onSetUserRole = onSetUserRole,
-                onToggleBan = onToggleBan,
-                onApplyManualPenalty = onApplyManualPenalty,
-                onAdjustWallet = onAdjustWallet,
-                onUpsertStaffEmail = onUpsertStaffEmail,
-                onRemoveStaffEmail = onRemoveStaffEmail
+                onJumpToTarget = { target ->
+                    selectedTab = when (target) {
+                        HealthJumpTarget.PROOFS -> 1
+                        HealthJumpTarget.ISSUES -> 2
+                        HealthJumpTarget.WALLET -> 3
+                        HealthJumpTarget.USERS -> 4
+                        HealthJumpTarget.SETUP -> 6
+                    }
+                },
+                onApplyConfigSuggestion = onSaveConfig,
+                onCreateAiEmployee = onCreateAiEmployee,
+                onSaveAiEmployeeReport = onSaveAiEmployeeReport,
+                onToggleAiEmployeeStatus = onToggleAiEmployeeStatus,
+                onDeleteAiEmployee = onDeleteAiEmployee,
+                onShowMessage = onShowMessage
             )
-            2 -> WalletApprovalQueueContent(
+
+            1 -> Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = proofsSubTab == 0,
+                        onClick = { proofsSubTab = 0 },
+                        label = { Text(if (proofConflictCount > 0) "CS Proofs ($proofConflictCount)" else "CS Proofs") },
+                        modifier = Modifier.testTag("admin_cs_proofs_chip")
+                    )
+                    FilterChip(
+                        selected = proofsSubTab == 1,
+                        onClick = { proofsSubTab = 1 },
+                        label = { Text("Full Map") },
+                        modifier = Modifier.testTag("admin_full_map_tab")
+                    )
+                }
+                if (proofsSubTab == 0) {
+                    DisputesReviewContent(
+                        panelTitle = "ADMIN",
+                        tournaments = allTournaments,
+                        allUsers = allUsers,
+                        selectedRegistrations = selectedRegistrations,
+                        isBusy = isBusy,
+                        onSelectTournament = onSelectTournament,
+                        onCreditFullWinnerPrize = onCreditFullWinnerPrize,
+                        onPenalizeFakeScreenshot = onPenalizeFakeScreenshot
+                    )
+                } else {
+                    FullMapAdminTab(
+                        tournaments = allTournaments,
+                        allUsers = allUsers,
+                        selectedRegistrations = selectedRegistrations,
+                        isBusy = isBusy,
+                        onSelectTournament = onSelectTournament,
+                        onSettleManualKills = onSettleManualKills,
+                        onCompleteAndArchiveMatch = onCompleteAndArchiveMatch
+                    )
+                }
+            }
+
+            2 -> AdminDisputeTicketsContent(
+                tickets = allDisputes,
+                isBusy = isBusy,
+                onUpdateTicket = onUpdateDispute,
+                canDelete = true,
+                onDeleteTicket = onDeleteDispute
+            )
+
+            3 -> WalletApprovalQueueContent(
                 allTransactions = allTransactions,
                 isBusy = isBusy,
                 onApproveDeposit = onApproveDeposit,
@@ -260,45 +330,96 @@ fun AdminPanelScreen(
                 allUsers = allUsers,
                 isAdminView = true
             )
-            3 -> DisputesReviewContent(
-                panelTitle = "ADMIN",
-                tournaments = allTournaments,
-                allUsers = allUsers,
-                selectedRegistrations = selectedRegistrations,
-                isBusy = isBusy,
-                onSelectTournament = onSelectTournament,
-                onCreditFullWinnerPrize = onCreditFullWinnerPrize,
-                onPenalizeFakeScreenshot = onPenalizeFakeScreenshot,
-                allDisputes = allDisputes,
-                onUpdateDispute = onUpdateDispute,
-                canDeleteTickets = true,
-                onDeleteDispute = onDeleteDispute
-            )
-            4 -> PoliciesEditorTab(appConfig = appConfig, isBusy = isBusy, onSaveConfig = onSaveConfig)
-            5 -> FullMapAdminTab(
-                tournaments = allTournaments,
-                allUsers = allUsers,
-                selectedRegistrations = selectedRegistrations,
-                isBusy = isBusy,
-                onSelectTournament = onSelectTournament,
-                onSettleManualKills = onSettleManualKills,
-                onCompleteAndArchiveMatch = onCompleteAndArchiveMatch
-            )
-            6 -> AppUpdateControlTab(
-                appConfig = appConfig,
-                isBusy = isBusy,
-                onSaveConfig = onSaveConfig
-            )
-            7 -> AdminSignedAgreementsContent(
-                allUsers = allUsers,
-                onShowMessage = onShowMessage
-            )
-            8 -> AdminStaffAlertsContent(
+
+            4 -> Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = usersSubTab == 0,
+                        onClick = { usersSubTab = 0 },
+                        label = { Text("Users & Staff (${allUsers.size})") }
+                    )
+                    FilterChip(
+                        selected = usersSubTab == 1,
+                        onClick = { usersSubTab = 1 },
+                        label = { Text("Agreements") },
+                        modifier = Modifier.testTag("admin_agreements_tab")
+                    )
+                }
+                if (usersSubTab == 0) {
+                    UsersManagementTab(
+                        allUsers = allUsers,
+                        staffEmails = staffEmails,
+                        isBusy = isBusy,
+                        onSetUserRole = onSetUserRole,
+                        onToggleBan = onToggleBan,
+                        onApplyManualPenalty = onApplyManualPenalty,
+                        onAdjustWallet = onAdjustWallet,
+                        onUpsertStaffEmail = onUpsertStaffEmail,
+                        onRemoveStaffEmail = onRemoveStaffEmail
+                    )
+                } else {
+                    AdminSignedAgreementsContent(
+                        allUsers = allUsers,
+                        onShowMessage = onShowMessage
+                    )
+                }
+            }
+
+            5 -> AdminStaffAlertsContent(
                 alerts = adminAlerts,
                 isBusy = isBusy,
                 onMarkRead = onMarkAdminAlertRead,
                 onClearAll = { onClearAdminAlerts(adminAlerts.map { it.id }) }
             )
+
+            6 -> Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = setupSubTab == 0,
+                        onClick = { setupSubTab = 0 },
+                        label = { Text("Fees & QR") }
+                    )
+                    FilterChip(
+                        selected = setupSubTab == 1,
+                        onClick = { setupSubTab = 1 },
+                        label = { Text(if (appConfig.updateEnabled) "Update ON" else "Update") },
+                        modifier = Modifier.testTag("admin_update_tab")
+                    )
+                    FilterChip(
+                        selected = setupSubTab == 2,
+                        onClick = { setupSubTab = 2 },
+                        label = { Text("Policies") }
+                    )
+                }
+                when (setupSubTab) {
+                    0 -> EconomicsConfigTab(
+                        appConfig = appConfig,
+                        allTransactions = allTransactions,
+                        isBusy = isBusy,
+                        onSaveConfig = onSaveConfig
+                    )
+                    1 -> AppUpdateControlTab(
+                        appConfig = appConfig,
+                        isBusy = isBusy,
+                        onSaveConfig = onSaveConfig
+                    )
+                    2 -> PoliciesEditorTab(
+                        appConfig = appConfig,
+                        isBusy = isBusy,
+                        onSaveConfig = onSaveConfig
+                    )
+                }
+            }
         }
     }
 }

@@ -119,6 +119,7 @@ import com.example.util.AlertSyncForegroundService
 import com.example.util.BackgroundAlertJobService
 import com.example.util.BackgroundAlertMonitor
 import com.example.util.BackgroundMusicPlayer
+import com.example.util.configureAppCheck
 import com.example.util.MatchReminderHelper
 import com.example.util.RoomNotificationHelper
 import com.google.firebase.Firebase
@@ -151,6 +152,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         BackgroundAlertMonitor.start(applicationContext)
         pendingOpenTournamentId.value = intent?.getStringExtra("open_tournament_id")
@@ -518,6 +520,7 @@ private fun ArenaShell(
     val myReferrals by vm.myReferrals.collectAsStateWithLifecycle()
     val myDisputes by vm.myDisputes.collectAsStateWithLifecycle()
     val allDisputes by vm.allDisputes.collectAsStateWithLifecycle()
+    val aiEmployees by vm.aiEmployees.collectAsStateWithLifecycle()
     val selectedRegistrations by vm.selectedRegistrations.collectAsStateWithLifecycle()
     val selectedRoomCredentials by vm.selectedRoomCredentials.collectAsStateWithLifecycle()
     val isBusy by vm.isBusy.collectAsStateWithLifecycle()
@@ -1051,6 +1054,11 @@ private fun ArenaShell(
                             onMarkAdminAlertRead = vm::markAdminAlertRead,
                             onClearAdminAlerts = vm::clearAdminAlerts,
                             openAlertsSignal = pendingOpenAdminAlertsSignal,
+                            aiEmployees = aiEmployees,
+                            onCreateAiEmployee = vm::createAiEmployee,
+                            onSaveAiEmployeeReport = vm::saveAiEmployeeReport,
+                            onToggleAiEmployeeStatus = vm::toggleAiEmployeeStatus,
+                            onDeleteAiEmployee = vm::deleteAiEmployee,
                             onShowMessage = showToast
                         )
                         ArenaTab.PROFILE -> ProfileAndPoliciesScreen(

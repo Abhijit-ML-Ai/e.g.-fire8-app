@@ -4,6 +4,8 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.AdminAlert
+import com.example.data.model.AiEmployee
+import com.example.data.model.AiEmployeeSpecialty
 import com.example.data.model.AppConfig
 import com.example.data.model.CompletedMatch
 import com.example.data.model.DisputeCategory
@@ -338,6 +340,22 @@ class ArenaViewModel(
                 val root = firestoreError ?: error
                 Log.w("ArenaVM", "Failed to load disputes queue", root)
                 _events.tryEmit("Disputes sync failed: ${root.localizedMessage ?: "Permission or network error"}")
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val aiEmployees: StateFlow<List<AiEmployee>> =
+        isAdminFlow
+            .flatMapLatest { isAdmin ->
+                if (isAdmin && extraRepository != null) extraRepository.observeAiEmployees()
+                else flowOf(emptyList())
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                Log.w("ArenaVM", "Failed to load AI employees", firestoreError ?: error)
                 emit(emptyList())
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
@@ -1014,6 +1032,37 @@ class ArenaViewModel(
         val extra = extraRepository ?: return
         launchMutation("Dispute deleted") {
             extra.deleteDispute(ticket)
+        }
+    }
+
+    fun createAiEmployee(name: String, roleTitle: String, specialty: AiEmployeeSpecialty, instructions: String) {
+        val extra = extraRepository ?: return
+        launchMutation("AI Employee '$name' hired!") {
+            extra.createAiEmployee(name, roleTitle, specialty, instructions)
+        }
+    }
+
+    fun saveAiEmployeeReport(employee: AiEmployee, report: String) {
+        val extra = extraRepository ?: return
+        viewModelScope.launch {
+            extra.updateAiEmployeeReport(employee, report)
+                .onFailure { err ->
+                    _events.tryEmit(err.localizedMessage ?: "Failed to save AI report")
+                }
+        }
+    }
+
+    fun toggleAiEmployeeStatus(employee: AiEmployee, active: Boolean) {
+        val extra = extraRepository ?: return
+        launchMutation(if (active) "${employee.name} activated" else "${employee.name} paused") {
+            extra.toggleAiEmployeeStatus(employee, active)
+        }
+    }
+
+    fun deleteAiEmployee(employee: AiEmployee) {
+        val extra = extraRepository ?: return
+        launchMutation("${employee.name} removed") {
+            extra.deleteAiEmployee(employee)
         }
     }
 }

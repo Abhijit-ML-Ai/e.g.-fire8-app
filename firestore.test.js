@@ -2582,3 +2582,73 @@ test("Admin and Staff updates succeed cleanly across users, tournaments, registr
   }));
 });
 
+test("ai_employees is strictly Admin-only with schema validation", async () => {
+  const now = pastDate(2000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("staff").doc(STAFF_UID).set({
+      userId: STAFF_UID,
+      email: "staff@gmail.com",
+      grantedBy: ADMIN_UID,
+      createdAt: now,
+    });
+  });
+
+  const admin = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const staff = testEnv.authenticatedContext(STAFF_UID, { email: "staff@gmail.com", email_verified: true }).firestore();
+  const alice = testEnv.authenticatedContext(ALICE_UID, { email: "alice@gmail.com", email_verified: true }).firestore();
+
+  const validEmployee = {
+    name: "Growth Hawk",
+    roleTitle: "Retention & Growth Lead",
+    specialty: "GROWTH",
+    instructions: "Audit daily match volume and suggest prize tweaks to boost retention.",
+    lastReport: "",
+    status: "ACTIVE",
+    createdBy: ADMIN_UID,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  // Non-admin user and staff cannot create or read AI employees
+  await assertFails(alice.collection("ai_employees").doc("emp_1").set(validEmployee));
+  await assertFails(staff.collection("ai_employees").doc("emp_1").set(validEmployee));
+
+  // Admin can create valid AI employee
+  await assertSucceeds(admin.collection("ai_employees").doc("emp_1").set(validEmployee));
+
+  // Admin rejected for invalid specialty or forged createdBy
+  await assertFails(admin.collection("ai_employees").doc("emp_bad").set({
+    ...validEmployee,
+    specialty: "UNKNOWN",
+  }));
+  await assertFails(admin.collection("ai_employees").doc("emp_bad2").set({
+    ...validEmployee,
+    createdBy: ALICE_UID,
+  }));
+
+  // Non-admin and staff cannot read/list/update/delete
+  await assertFails(alice.collection("ai_employees").doc("emp_1").get());
+  await assertFails(staff.collection("ai_employees").get());
+  await assertFails(staff.collection("ai_employees").doc("emp_1").update({
+    status: "PAUSED",
+    updatedAt: pastDate(1000),
+  }));
+  await assertFails(staff.collection("ai_employees").doc("emp_1").delete());
+
+  // Admin can read, list, update report/status (preserving createdBy/createdAt), and delete
+  await assertSucceeds(admin.collection("ai_employees").doc("emp_1").get());
+  await assertSucceeds(admin.collection("ai_employees").get());
+  await assertSucceeds(admin.collection("ai_employees").doc("emp_1").update({
+    lastReport: "Suggested ₹5 referral bonus spike on weekend CS lobbies.",
+    status: "PAUSED",
+    updatedAt: pastDate(1000),
+  }));
+  await assertFails(admin.collection("ai_employees").doc("emp_1").update({
+    createdBy: STAFF_UID,
+    updatedAt: pastDate(500),
+  }));
+  await assertSucceeds(admin.collection("ai_employees").doc("emp_1").delete());
+});
+
+

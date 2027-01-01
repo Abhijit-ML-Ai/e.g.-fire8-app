@@ -110,37 +110,6 @@ fun DisputesReviewContent(
     var zoomedProof by remember { mutableStateOf<Triple<String, Registration, ImageBitmap>?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = subMode == 0,
-                onClick = { subMode = 0 },
-                label = { Text(if (conflictCount > 0) "Match Conflicts ($conflictCount)" else "Match Conflicts (${reviewQueue.size})") },
-                modifier = Modifier.testTag("disputes_subtab_conflicts")
-            )
-            FilterChip(
-                selected = subMode == 1,
-                onClick = { subMode = 1 },
-                label = { Text(if (openTicketCount > 0) "User Disputes ($openTicketCount)" else "User Disputes (${allDisputes.size})") },
-                modifier = Modifier.testTag("disputes_subtab_tickets")
-            )
-        }
-
-        if (subMode == 1) {
-            AdminDisputeTicketsContent(
-                tickets = allDisputes,
-                isBusy = isBusy,
-                onUpdateTicket = onUpdateDispute,
-                canDelete = canDeleteTickets,
-                onDeleteTicket = onDeleteDispute
-            )
-            return@Column
-        }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -148,19 +117,19 @@ fun DisputesReviewContent(
     ) {
         item {
             Surface(
-                color = CrimsonFire.copy(alpha = 0.14f),
+                color = CrimsonFire.copy(alpha = 0.12f),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, CrimsonFire.copy(alpha = 0.65f)),
+                border = BorderStroke(1.dp, CrimsonFire.copy(alpha = 0.5f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.Top
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Default.Warning, null, tint = CrimsonFire, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "$panelTitle DISPUTE & ZOOM-IN CHECK (10-Min Result): Tap any screenshot to Zoom-In (up to 5x). Approving the winner OR rejecting the fake claimant distributes the winner prize, moves the match to Completed, and deletes the active room! Fake claim: 1st offense = 24h Temp Ban, 2nd offense = Permanent Ban.",
+                        text = "$panelTitle PROOF CHECKING — Tap screenshots to 5× zoom. Approve pays winner & archives; Fake triggers strike ban.",
                         style = MaterialTheme.typography.labelSmall,
                         color = CrimsonFire
                     )
