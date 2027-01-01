@@ -12,8 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Plays the bundled Fire8 background soundtrack (res/raw/bg_music.m4a) in a seamless loop
- * at medium volume (40%) while the app is in the foreground.
+ * Plays the bundled original no-copyright Fire8 background soundtrack (res/raw/fire8_anthem.m4a)
+ * in a seamless loop at medium volume (40%) while the app is in the foreground.
  *
  * Automatically pauses when the app moves to the background or loses audio focus
  * (calls, videos, Free Fire), and ducks briefly for transient notifications.
@@ -158,7 +158,7 @@ object BackgroundMusicPlayer {
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
 
-        val afd = appContext.resources.openRawResourceFd(R.raw.bg_music) ?: return null
+        val afd = appContext.resources.openRawResourceFd(R.raw.fire8_anthem) ?: return null
         MediaPlayer().apply {
             setAudioAttributes(attrs)
             afd.use {
