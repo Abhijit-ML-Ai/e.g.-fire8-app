@@ -61,14 +61,26 @@ data class EmployeeDraft(
 
 class AiCeoService {
 
+    companion object {
+        fun isAppCheckError(error: Throwable?): Boolean {
+            val msg = error?.message.orEmpty().lowercase()
+            return "app check" in msg ||
+                "appcheck" in msg ||
+                "attestation" in msg ||
+                ("403" in msg && ("token" in msg || "firebase" in msg || "permission" in msg))
+        }
+    }
+
     private val systemPrompt = content {
         text(
             "You are the AI CEO of Fire8, an esports Free Fire tournament app (Full Map & Clash Squad) " +
                 "operating in Nepal with eSewa deposits/withdrawals, Bank QR deposits, referral bonuses, " +
-                "proof verification, and Admin/Staff moderation. Give sharp, practical, concise, data-driven " +
-                "advice based ONLY on the real Fire8 live snapshot provided. Never invent fake metrics or claim " +
-                "you silently modified server code; instead provide exact bug diagnoses, config recommendations, " +
-                "and actionable playbooks the Admin can apply immediately."
+                "proof verification, AI team payroll, and Admin/Staff moderation. " +
+                "Give sharp, practical, concise, data-driven advice based ONLY on the real Fire8 live snapshot provided. " +
+                "Never invent fake metrics or claim you silently modified server code; instead provide exact bug diagnoses, " +
+                "config recommendations, profit/loss insights, and actionable playbooks the Admin can apply immediately. " +
+                "When asked to respond in Nepali, speak natural, warm, respectful everyday Nepali (Devanagari script) " +
+                "like a real trusted co-founder/CEO in Nepal."
         )
     }
 
@@ -167,10 +179,16 @@ class AiCeoService {
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
-    suspend fun runExecutiveAudit(snapshotText: String): ExecutiveAuditReport {
+    suspend fun runExecutiveAudit(snapshotText: String, preferNepali: Boolean = true): ExecutiveAuditReport {
+        val langHint = if (preferNepali) {
+            "Write headline, growthStage, bugsAndRisks, and growthPlaybook in natural Nepali (Devanagari script)."
+        } else {
+            "Write all fields in concise English."
+        }
         val prompt = buildString {
             appendLine("Analyze this live Fire8 esports app snapshot and return a sharp executive audit.")
-            appendLine("Prioritize concrete bug/bottleneck fixes first, then practical growth moves.")
+            appendLine("Prioritize concrete bug/bottleneck fixes, daily profit/loss health, and practical growth moves.")
+            appendLine(langHint)
             appendLine()
             appendLine(snapshotText)
         }
@@ -251,12 +269,18 @@ class AiCeoService {
         userMessage: String,
         history: List<Content>,
         snapshotText: String,
+        preferNepali: Boolean = true,
         onPartial: (String) -> Unit
     ): String {
-        val enrichedPrompt = if (history.isEmpty()) {
-            "LIVE FIRE8 DATA:\n$snapshotText\n\nADMIN QUESTION: $userMessage"
+        val langRule = if (preferNepali) {
+            "IMPORTANT: Reply in warm, natural Nepali (Devanagari script) like talking to the Fire8 founder in Nepal."
         } else {
-            "(Refreshed live snapshot:\n$snapshotText)\n\nADMIN: $userMessage"
+            "Reply concisely in English."
+        }
+        val enrichedPrompt = if (history.isEmpty()) {
+            "$langRule\n\nLIVE FIRE8 DATA:\n$snapshotText\n\nADMIN QUESTION: $userMessage"
+        } else {
+            "$langRule\n(Refreshed live snapshot:\n$snapshotText)\n\nADMIN: $userMessage"
         }
         return runWithFallback(primaryTextModel, fallbackTextModel) { model ->
             val chat = model.startChat(history = history)
@@ -272,20 +296,100 @@ class AiCeoService {
         }
     }
 
+    suspend fun streamDailyBriefing(
+        snapshotText: String,
+        preferNepali: Boolean = true,
+        onPartial: (String) -> Unit
+    ): String {
+        val prompt = if (preferNepali) {
+            buildString {
+                appendLine("तपाईं Fire8 एपको AI CEO हुनुहुन्छ। आजको दैनिक ब्रिफिङ नेपालीमा (देवनागरी लिपिमा) छोटो, स्पष्ट र फोन कलमा बोलेजस्तै प्राकृतिक तरिकाले दिनुहोस्।")
+                appendLine("मार्कडाउन (*, #, -) प्रयोग नगर्नुहोस्। सिधै बोल्न मिल्ने ४ छोटो अनुच्छेदमा भन्नुहोस्:")
+                appendLine("१. आजको नाफा वा घाटा (हिजोसँग तुलना र AI तलब खर्च कटाएपछि अवस्था)।")
+                appendLine("२. आजको मुख्य चुनौती वा समस्या (जस्तै पेन्डिङ डिपोजिट, विथड्रअल, प्रुफ विवाद, वा कोठा समस्या)।")
+                appendLine("३. एप बढाउन अब के थप्ने वा सुधार गर्ने (२ व्यावहारिक सुझाव)।")
+                appendLine("४. अन्त्यमा सानो हौसला दिँदै 'अरू केही सोध्नुहुन्छ?' भन्नुहोस्।")
+                appendLine()
+                appendLine("आजको वास्तविक Fire8 डेटा:")
+                appendLine(snapshotText)
+            }
+        } else {
+            buildString {
+                appendLine("You are the Fire8 AI CEO calling the founder with today's daily briefing.")
+                appendLine("Speak naturally with NO markdown symbols (*, #, -). Cover in 4 short spoken paragraphs:")
+                appendLine("1. Today's profit or loss (compared to yesterday and after AI team payroll).")
+                appendLine("2. Top challenge or risk today (pending wallet, proof conflicts, or open issues).")
+                appendLine("3. What to add or change next for growth (2 concrete actions).")
+                appendLine("4. End by asking what the founder would like to discuss.")
+                appendLine()
+                appendLine("REAL FIRE8 DATA:")
+                appendLine(snapshotText)
+            }
+        }
+        return runWithFallback(primaryTextModel, fallbackTextModel) { model ->
+            val sb = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    sb.append(delta)
+                    onPartial(sb.toString())
+                }
+            }
+            sb.toString()
+        }
+    }
+
+    suspend fun streamVoiceTurn(
+        userMessage: String,
+        history: List<Content>,
+        snapshotText: String,
+        preferNepali: Boolean = true,
+        onPartial: (String) -> Unit
+    ): String {
+        val styleRule = if (preferNepali) {
+            "तपाईं Fire8 एपको AI CEO हुनुहुन्छ र अहिले फोन कलमा सिधै बोल्दै हुनुहुन्छ। " +
+                "प्राकृतिक नेपालीमा (देवनागरीमा) २ देखि ४ छोटो वाक्यमा उत्तर दिनुहोस्। मार्कडाउन, बुलेट वा स्टारचिन्ह प्रयोग नगर्नुहोस्।"
+        } else {
+            "You are the Fire8 AI CEO on a live phone call with the founder. " +
+                "Reply naturally in 2 to 4 short spoken sentences with zero markdown or bullet symbols."
+        }
+        val prompt = "$styleRule\n\nLIVE FIRE8 DATA:\n$snapshotText\n\nFOUNDER SAID: $userMessage"
+        return runWithFallback(primaryTextModel, fallbackTextModel) { model ->
+            val chat = model.startChat(history = history)
+            val sb = StringBuilder()
+            chat.sendMessageStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    sb.append(delta)
+                    onPartial(sb.toString())
+                }
+            }
+            sb.toString()
+        }
+    }
+
     suspend fun streamEmployeeMission(
         employee: AiEmployee,
         snapshotText: String,
+        preferNepali: Boolean = true,
         onPartial: (String) -> Unit
     ): String {
+        val langNote = if (preferNepali) {
+            "Respond clearly in natural Nepali (Devanagari script)."
+        } else {
+            "Respond clearly in English."
+        }
         val prompt = buildString {
             appendLine("Act as AI Employee: ${employee.name} (${employee.roleTitle}).")
             appendLine("Specialty: ${employee.parsedSpecialty.label}")
+            appendLine("Monthly Salary: ₹${employee.monthlySalary}/mo")
             appendLine("Mission instructions: ${employee.instructions}")
+            appendLine(langNote)
             appendLine()
             appendLine("Deliver a crisp, structured report with:")
             appendLine("1. Key Finding (2 lines max)")
             appendLine("2. Top 3 Action Steps for Admin right now")
-            appendLine("3. Expected Impact on growth, trust, or bug reduction")
+            appendLine("3. Expected Impact on profit, growth, trust, or bug reduction")
             appendLine("Keep it tight, practical, and under 220 words.")
             appendLine()
             appendLine("LIVE FIRE8 SNAPSHOT:")

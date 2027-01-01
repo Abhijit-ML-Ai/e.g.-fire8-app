@@ -258,6 +258,10 @@
         "instructions": { "type": "string" },
         "lastReport": { "type": "string" },
         "status": { "type": "string", "enum": ["ACTIVE", "PAUSED"] },
+        "monthlySalary": { "type": "integer" },
+        "totalPaid": { "type": "integer" },
+        "lastPaidMonth": { "type": "string" },
+        "lastPaidAt": { "type": "string", "format": "date-time" },
         "createdBy": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -265,6 +269,28 @@
       "required": [
         "name", "roleTitle", "specialty", "instructions", "lastReport",
         "status", "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "AiCeoPayroll": {
+      "title": "AiCeoPayroll",
+      "description": "Admin-only AI CEO salary, preferred language (Nepali/English), and daily briefing state.",
+      "type": "object",
+      "properties": {
+        "ceoMonthlySalary": { "type": "integer" },
+        "totalCeoPaid": { "type": "integer" },
+        "lastCeoPaidMonth": { "type": "string" },
+        "lastCeoPaidAt": { "type": "string", "format": "date-time" },
+        "dailyBriefingEnabled": { "type": "boolean" },
+        "lastBriefingDate": { "type": "string" },
+        "lastBriefingText": { "type": "string" },
+        "preferredLanguage": { "type": "string", "enum": ["ne", "en"] },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ceoMonthlySalary", "totalCeoPaid", "lastCeoPaidMonth", "lastCeoPaidAt",
+        "dailyBriefingEnabled", "lastBriefingDate", "lastBriefingText",
+        "preferredLanguage", "updatedBy", "updatedAt"
       ]
     }
   },

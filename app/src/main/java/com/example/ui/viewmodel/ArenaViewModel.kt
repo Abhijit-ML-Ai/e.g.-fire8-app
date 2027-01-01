@@ -360,6 +360,22 @@ class ArenaViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val aiCeoPayroll: StateFlow<com.example.data.model.AiCeoPayroll> =
+        isAdminFlow
+            .flatMapLatest { isAdmin ->
+                if (isAdmin && extraRepository != null) extraRepository.observeAiCeoPayroll()
+                else flowOf(com.example.data.model.AiCeoPayroll())
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                Log.w("ArenaVM", "Failed to load AI CEO payroll", firestoreError ?: error)
+                emit(com.example.data.model.AiCeoPayroll())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), com.example.data.model.AiCeoPayroll())
+
     val selectedRegistrations: StateFlow<List<Registration>> =
         combine(_selectedTournamentId, isPrivilegedFlow) { id, privileged ->
             if (id.isNullOrBlank() || !privileged) null else id
@@ -1035,10 +1051,76 @@ class ArenaViewModel(
         }
     }
 
-    fun createAiEmployee(name: String, roleTitle: String, specialty: AiEmployeeSpecialty, instructions: String) {
+    fun createAiEmployee(
+        name: String,
+        roleTitle: String,
+        specialty: AiEmployeeSpecialty,
+        instructions: String,
+        monthlySalary: Long = 0L
+    ) {
         val extra = extraRepository ?: return
-        launchMutation("AI Employee '$name' hired!") {
-            extra.createAiEmployee(name, roleTitle, specialty, instructions)
+        launchMutation("AI Employee '$name' hired (₹$monthlySalary/mo)!") {
+            extra.createAiEmployee(name, roleTitle, specialty, instructions, monthlySalary)
+        }
+    }
+
+    fun updateAiEmployeeSalary(employee: AiEmployee, monthlySalary: Long) {
+        val extra = extraRepository ?: return
+        launchMutation("${employee.name} salary updated to ₹$monthlySalary/mo") {
+            extra.updateAiEmployeeSalary(employee, monthlySalary)
+        }
+    }
+
+    fun payAiEmployeeSalary(employee: AiEmployee, monthKey: String) {
+        val extra = extraRepository ?: return
+        launchMutation("${employee.name} paid ₹${employee.monthlySalary} for $monthKey") {
+            extra.payAiEmployeeSalary(employee, monthKey)
+        }
+    }
+
+    fun saveAiCeoPayroll(payroll: com.example.data.model.AiCeoPayroll) {
+        val extra = extraRepository ?: return
+        viewModelScope.launch {
+            extra.saveAiCeoPayroll(payroll)
+                .onFailure { err ->
+                    _events.tryEmit(err.localizedMessage ?: "Failed to save AI CEO settings")
+                }
+        }
+    }
+
+    fun saveAiCeoSettingsWithFeedback(payroll: com.example.data.model.AiCeoPayroll, successMessage: String) {
+        val extra = extraRepository ?: return
+        launchMutation(successMessage) {
+            extra.saveAiCeoPayroll(payroll)
+        }
+    }
+
+    fun payAiCeoSalary(current: com.example.data.model.AiCeoPayroll, monthKey: String) {
+        val extra = extraRepository ?: return
+        launchMutation("AI CEO paid ₹${current.ceoMonthlySalary} for $monthKey") {
+            extra.payAiCeoSalary(current, monthKey)
+        }
+    }
+
+    fun payAllActiveAiSalaries(
+        currentPayroll: com.example.data.model.AiCeoPayroll,
+        employees: List<AiEmployee>,
+        monthKey: String
+    ) {
+        val extra = extraRepository ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                extra.payAllActiveAiSalaries(currentPayroll, employees, monthKey)
+                    .onSuccess { count ->
+                        _events.tryEmit("Paid $count AI team member(s) for $monthKey!")
+                    }
+                    .onFailure { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Payroll run failed")
+                    }
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 

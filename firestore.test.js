@@ -2642,6 +2642,10 @@ test("ai_employees is strictly Admin-only with schema validation", async () => {
   await assertSucceeds(admin.collection("ai_employees").doc("emp_1").update({
     lastReport: "Suggested ₹5 referral bonus spike on weekend CS lobbies.",
     status: "PAUSED",
+    monthlySalary: 4500,
+    totalPaid: 4500,
+    lastPaidMonth: "2027-01",
+    lastPaidAt: pastDate(1000),
     updatedAt: pastDate(1000),
   }));
   await assertFails(admin.collection("ai_employees").doc("emp_1").update({
@@ -2649,6 +2653,27 @@ test("ai_employees is strictly Admin-only with schema validation", async () => {
     updatedAt: pastDate(500),
   }));
   await assertSucceeds(admin.collection("ai_employees").doc("emp_1").delete());
+
+  // ai_ceo_payroll is strictly Admin-only and locked to docId 'ceo'
+  const validPayroll = {
+    ceoMonthlySalary: 15000,
+    totalCeoPaid: 15000,
+    lastCeoPaidMonth: "2027-01",
+    lastCeoPaidAt: now,
+    dailyBriefingEnabled: true,
+    lastBriefingDate: "2027-01-01",
+    lastBriefingText: "आजको नाफा राम्रो छ।",
+    preferredLanguage: "ne",
+    updatedBy: ADMIN_UID,
+    updatedAt: now,
+  };
+  await assertFails(alice.collection("ai_ceo_payroll").doc("ceo").set(validPayroll));
+  await assertFails(staff.collection("ai_ceo_payroll").doc("ceo").set(validPayroll));
+  await assertFails(admin.collection("ai_ceo_payroll").doc("other").set(validPayroll));
+  await assertSucceeds(admin.collection("ai_ceo_payroll").doc("ceo").set(validPayroll));
+  await assertFails(alice.collection("ai_ceo_payroll").doc("ceo").get());
+  await assertFails(staff.collection("ai_ceo_payroll").get());
+  await assertSucceeds(admin.collection("ai_ceo_payroll").doc("ceo").get());
 });
 
 

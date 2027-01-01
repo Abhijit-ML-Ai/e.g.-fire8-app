@@ -423,11 +423,13 @@ class ArenaExtraRepository(
         name: String,
         roleTitle: String,
         specialty: AiEmployeeSpecialty,
-        instructions: String
+        instructions: String,
+        monthlySalary: Long = 0L
     ): Result<Unit> {
         val cleanName = name.trim().take(60)
         val cleanRole = roleTitle.trim().take(80)
         val cleanInst = instructions.trim().take(1500)
+        val safeSalary = monthlySalary.coerceIn(0L, 1_000_000L)
         if (cleanName.length < 2) return Result.failure(IllegalArgumentException("Employee name needs at least 2 characters."))
         if (cleanRole.length < 2) return Result.failure(IllegalArgumentException("Role title needs at least 2 characters."))
         if (cleanInst.length < 5) return Result.failure(IllegalArgumentException("Mission instructions need at least 5 characters."))
@@ -440,6 +442,10 @@ class ArenaExtraRepository(
                 "instructions" to cleanInst,
                 "lastReport" to "",
                 "status" to "ACTIVE",
+                "monthlySalary" to safeSalary,
+                "totalPaid" to 0L,
+                "lastPaidMonth" to "",
+                "lastPaidAt" to null,
                 "createdBy" to uid,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -450,6 +456,57 @@ class ArenaExtraRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, "ai_employees")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateAiEmployeeSalary(employee: AiEmployee, monthlySalary: Long): Result<Unit> {
+        val path = "ai_employees/${employee.id}"
+        val safeSalary = monthlySalary.coerceIn(0L, 1_000_000L)
+        return try {
+            requireUserId()
+            db.collection("ai_employees").document(employee.id)
+                .update(
+                    mapOf(
+                        "monthlySalary" to safeSalary,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun payAiEmployeeSalary(employee: AiEmployee, monthKey: String): Result<Unit> {
+        val path = "ai_employees/${employee.id}"
+        if (employee.monthlySalary <= 0L) {
+            return Result.failure(IllegalArgumentException("Set a monthly salary above ₹0 first."))
+        }
+        if (employee.isPaidForMonth(monthKey)) {
+            return Result.failure(IllegalArgumentException("${employee.name} is already paid for $monthKey."))
+        }
+        return try {
+            requireUserId()
+            db.collection("ai_employees").document(employee.id)
+                .update(
+                    mapOf(
+                        "totalPaid" to (employee.totalPaid + employee.monthlySalary),
+                        "lastPaidMonth" to monthKey.take(10),
+                        "lastPaidAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -506,6 +563,129 @@ class ArenaExtraRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- ADMIN-ONLY AI CEO PAYROLL & DAILY BRIEFING ---
+
+    fun observeAiCeoPayroll(): Flow<com.example.data.model.AiCeoPayroll> = flow {
+        emitAll(
+            db.collection("ai_ceo_payroll").document("ceo")
+                .snapshots()
+                .map { snap ->
+                    snap.toObject(
+                        com.example.data.model.AiCeoPayroll::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ) ?: com.example.data.model.AiCeoPayroll()
+                }
+        )
+    }
+
+    suspend fun saveAiCeoPayroll(payroll: com.example.data.model.AiCeoPayroll): Result<Unit> {
+        val path = "ai_ceo_payroll/ceo"
+        return try {
+            val uid = requireUserId()
+            val payload = mapOf(
+                "ceoMonthlySalary" to payroll.ceoMonthlySalary.coerceIn(0L, 5_000_000L),
+                "totalCeoPaid" to payroll.totalCeoPaid.coerceIn(0L, 500_000_000L),
+                "lastCeoPaidMonth" to payroll.lastCeoPaidMonth.take(10),
+                "lastCeoPaidAt" to payroll.lastCeoPaidAt,
+                "dailyBriefingEnabled" to payroll.dailyBriefingEnabled,
+                "lastBriefingDate" to payroll.lastBriefingDate.take(16),
+                "lastBriefingText" to payroll.lastBriefingText.take(6000),
+                "preferredLanguage" to if (payroll.isNepali) "ne" else "en",
+                "updatedBy" to uid,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("ai_ceo_payroll").document("ceo").set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun payAiCeoSalary(current: com.example.data.model.AiCeoPayroll, monthKey: String): Result<Unit> {
+        val path = "ai_ceo_payroll/ceo"
+        if (current.ceoMonthlySalary <= 0L) {
+            return Result.failure(IllegalArgumentException("Set AI CEO monthly salary above ₹0 first."))
+        }
+        if (current.isCeoPaidForMonth(monthKey)) {
+            return Result.failure(IllegalArgumentException("AI CEO is already paid for $monthKey."))
+        }
+        return try {
+            val uid = requireUserId()
+            val payload = mapOf(
+                "ceoMonthlySalary" to current.ceoMonthlySalary.coerceIn(0L, 5_000_000L),
+                "totalCeoPaid" to (current.totalCeoPaid + current.ceoMonthlySalary).coerceIn(0L, 500_000_000L),
+                "lastCeoPaidMonth" to monthKey.take(10),
+                "lastCeoPaidAt" to FieldValue.serverTimestamp(),
+                "dailyBriefingEnabled" to current.dailyBriefingEnabled,
+                "lastBriefingDate" to current.lastBriefingDate.take(16),
+                "lastBriefingText" to current.lastBriefingText.take(6000),
+                "preferredLanguage" to if (current.isNepali) "ne" else "en",
+                "updatedBy" to uid,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("ai_ceo_payroll").document("ceo").set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun payAllActiveAiSalaries(
+        currentPayroll: com.example.data.model.AiCeoPayroll,
+        employees: List<AiEmployee>,
+        monthKey: String
+    ): Result<Int> {
+        return try {
+            val uid = requireUserId()
+            var count = 0
+            val batch = db.batch()
+            if (currentPayroll.ceoMonthlySalary > 0L && !currentPayroll.isCeoPaidForMonth(monthKey)) {
+                val payload = mapOf(
+                    "ceoMonthlySalary" to currentPayroll.ceoMonthlySalary.coerceIn(0L, 5_000_000L),
+                    "totalCeoPaid" to (currentPayroll.totalCeoPaid + currentPayroll.ceoMonthlySalary).coerceIn(0L, 500_000_000L),
+                    "lastCeoPaidMonth" to monthKey.take(10),
+                    "lastCeoPaidAt" to FieldValue.serverTimestamp(),
+                    "dailyBriefingEnabled" to currentPayroll.dailyBriefingEnabled,
+                    "lastBriefingDate" to currentPayroll.lastBriefingDate.take(16),
+                    "lastBriefingText" to currentPayroll.lastBriefingText.take(6000),
+                    "preferredLanguage" to if (currentPayroll.isNepali) "ne" else "en",
+                    "updatedBy" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                batch.set(db.collection("ai_ceo_payroll").document("ceo"), payload)
+                count += 1
+            }
+            employees.filter { it.isActive && it.monthlySalary > 0L && !it.isPaidForMonth(monthKey) }.forEach { emp ->
+                batch.update(
+                    db.collection("ai_employees").document(emp.id),
+                    mapOf(
+                        "totalPaid" to (emp.totalPaid + emp.monthlySalary),
+                        "lastPaidMonth" to monthKey.take(10),
+                        "lastPaidAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                count += 1
+            }
+            if (count == 0) {
+                return Result.failure(IllegalArgumentException("Everyone active is already paid for $monthKey."))
+            }
+            batch.commit().await()
+            Result.success(count)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "ai_ceo_payroll/ceo")
             Result.failure(e)
         }
     }

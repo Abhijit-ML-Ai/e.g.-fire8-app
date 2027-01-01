@@ -203,6 +203,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.hasExtra("FIREBASE_APPCHECK_DEBUG_TOKEN")) {
+            configureAppCheck(this, intent)
+        }
         intent.getStringExtra("open_tournament_id")?.let { id ->
             pendingOpenTournamentId.value = id
         }
@@ -521,6 +524,7 @@ private fun ArenaShell(
     val myDisputes by vm.myDisputes.collectAsStateWithLifecycle()
     val allDisputes by vm.allDisputes.collectAsStateWithLifecycle()
     val aiEmployees by vm.aiEmployees.collectAsStateWithLifecycle()
+    val aiCeoPayroll by vm.aiCeoPayroll.collectAsStateWithLifecycle()
     val selectedRegistrations by vm.selectedRegistrations.collectAsStateWithLifecycle()
     val selectedRoomCredentials by vm.selectedRoomCredentials.collectAsStateWithLifecycle()
     val isBusy by vm.isBusy.collectAsStateWithLifecycle()
@@ -1055,7 +1059,14 @@ private fun ArenaShell(
                             onClearAdminAlerts = vm::clearAdminAlerts,
                             openAlertsSignal = pendingOpenAdminAlertsSignal,
                             aiEmployees = aiEmployees,
+                            aiCeoPayroll = aiCeoPayroll,
                             onCreateAiEmployee = vm::createAiEmployee,
+                            onUpdateAiEmployeeSalary = vm::updateAiEmployeeSalary,
+                            onPayAiEmployeeSalary = vm::payAiEmployeeSalary,
+                            onSaveAiCeoPayroll = vm::saveAiCeoPayroll,
+                            onSaveAiCeoSettingsWithFeedback = vm::saveAiCeoSettingsWithFeedback,
+                            onPayAiCeoSalary = vm::payAiCeoSalary,
+                            onPayAllActiveAiSalaries = vm::payAllActiveAiSalaries,
                             onSaveAiEmployeeReport = vm::saveAiEmployeeReport,
                             onToggleAiEmployeeStatus = vm::toggleAiEmployeeStatus,
                             onDeleteAiEmployee = vm::deleteAiEmployee,

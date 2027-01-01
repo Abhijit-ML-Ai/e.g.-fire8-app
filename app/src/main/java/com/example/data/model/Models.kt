@@ -744,11 +744,36 @@ data class AiEmployee(
     val instructions: String = "",
     val lastReport: String = "",
     val status: String = "ACTIVE",
+    val monthlySalary: Long = 0L,
+    val totalPaid: Long = 0L,
+    val lastPaidMonth: String = "",
+    val lastPaidAt: Timestamp? = null,
     val createdBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val parsedSpecialty: AiEmployeeSpecialty get() = AiEmployeeSpecialty.from(specialty)
     val isActive: Boolean get() = status.equals("ACTIVE", ignoreCase = true)
+    fun isPaidForMonth(monthKey: String): Boolean = lastPaidMonth == monthKey && monthlySalary > 0L
 }
+
+@Keep
+@IgnoreExtraProperties
+data class AiCeoPayroll(
+    @DocumentId val id: String = "ceo",
+    val ceoMonthlySalary: Long = 15000L,
+    val totalCeoPaid: Long = 0L,
+    val lastCeoPaidMonth: String = "",
+    val lastCeoPaidAt: Timestamp? = null,
+    val dailyBriefingEnabled: Boolean = true,
+    val lastBriefingDate: String = "",
+    val lastBriefingText: String = "",
+    val preferredLanguage: String = "ne",
+    val updatedBy: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val isNepali: Boolean get() = !preferredLanguage.equals("en", ignoreCase = true)
+    fun isCeoPaidForMonth(monthKey: String): Boolean = lastCeoPaidMonth == monthKey && ceoMonthlySalary > 0L
+}
+
 

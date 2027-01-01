@@ -84,6 +84,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Switch
 import com.example.BuildConfig
 import com.example.ai.HealthJumpTarget
+import com.example.data.model.AiCeoPayroll
 import com.example.data.model.AiEmployee
 import com.example.data.model.AiEmployeeSpecialty
 import com.example.data.model.TournamentMode
@@ -155,7 +156,14 @@ fun AdminPanelScreen(
     onClearAdminAlerts: (List<String>) -> Unit = {},
     openAlertsSignal: Int = 0,
     aiEmployees: List<AiEmployee> = emptyList(),
-    onCreateAiEmployee: (String, String, AiEmployeeSpecialty, String) -> Unit = { _, _, _, _ -> },
+    aiCeoPayroll: AiCeoPayroll = AiCeoPayroll(),
+    onCreateAiEmployee: (String, String, AiEmployeeSpecialty, String, Long) -> Unit = { _, _, _, _, _ -> },
+    onUpdateAiEmployeeSalary: (AiEmployee, Long) -> Unit = { _, _ -> },
+    onPayAiEmployeeSalary: (AiEmployee, String) -> Unit = { _, _ -> },
+    onSaveAiCeoPayroll: (AiCeoPayroll) -> Unit = {},
+    onSaveAiCeoSettingsWithFeedback: (AiCeoPayroll, String) -> Unit = { _, _ -> },
+    onPayAiCeoSalary: (AiCeoPayroll, String) -> Unit = { _, _ -> },
+    onPayAllActiveAiSalaries: (AiCeoPayroll, List<AiEmployee>, String) -> Unit = { _, _, _ -> },
     onSaveAiEmployeeReport: (AiEmployee, String) -> Unit = { _, _ -> },
     onToggleAiEmployeeStatus: (AiEmployee, Boolean) -> Unit = { _, _ -> },
     onDeleteAiEmployee: (AiEmployee) -> Unit = {},
@@ -250,6 +258,7 @@ fun AdminPanelScreen(
                 allTransactions = allTransactions,
                 allDisputes = allDisputes,
                 aiEmployees = aiEmployees,
+                aiCeoPayroll = aiCeoPayroll,
                 isBusy = isBusy,
                 onJumpToTarget = { target ->
                     selectedTab = when (target) {
@@ -262,6 +271,12 @@ fun AdminPanelScreen(
                 },
                 onApplyConfigSuggestion = onSaveConfig,
                 onCreateAiEmployee = onCreateAiEmployee,
+                onUpdateAiEmployeeSalary = onUpdateAiEmployeeSalary,
+                onPayAiEmployeeSalary = onPayAiEmployeeSalary,
+                onSaveAiCeoPayroll = onSaveAiCeoPayroll,
+                onSaveAiCeoSettingsWithFeedback = onSaveAiCeoSettingsWithFeedback,
+                onPayAiCeoSalary = onPayAiCeoSalary,
+                onPayAllActiveAiSalaries = onPayAllActiveAiSalaries,
                 onSaveAiEmployeeReport = onSaveAiEmployeeReport,
                 onToggleAiEmployeeStatus = onToggleAiEmployeeStatus,
                 onDeleteAiEmployee = onDeleteAiEmployee,

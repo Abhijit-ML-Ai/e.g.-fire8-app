@@ -1,5 +1,7 @@
 package com.example.ai
 
+import com.example.data.model.AiCeoPayroll
+import com.example.data.model.AiEmployee
 import com.example.data.model.AppConfig
 import com.example.data.model.DisputeCategory
 import com.example.data.model.DisputeStatus
@@ -10,6 +12,7 @@ import com.example.data.model.TransactionStatus
 import com.example.data.model.TransactionType
 import com.example.data.model.UserProfile
 import com.example.data.model.WalletTransaction
+import com.example.util.DailyFinanceCalculator
 
 enum class HealthSeverity { CRITICAL, WARNING, GROWTH }
 
@@ -27,7 +30,17 @@ data class HealthFinding(
 data class Fire8HealthSnapshot(
     val localScore: Int,
     val findings: List<HealthFinding>,
-    val promptSummary: String
+    val promptSummary: String,
+    val todayKey: String,
+    val monthKey: String,
+    val todayDeposits: Long,
+    val todayWithdrawals: Long,
+    val todayProfit: Long,
+    val yesterdayProfit: Long,
+    val allTimeProfit: Long,
+    val monthlyPayrollBudget: Long,
+    val totalPayrollPaid: Long,
+    val netProfitAfterPayroll: Long
 )
 
 object Fire8HealthScanner {
@@ -41,10 +54,32 @@ object Fire8HealthScanner {
         users: List<UserProfile>,
         tournaments: List<Tournament>,
         transactions: List<WalletTransaction>,
-        disputes: List<DisputeTicket>
+        disputes: List<DisputeTicket>,
+        aiEmployees: List<AiEmployee> = emptyList(),
+        ceoPayroll: AiCeoPayroll = AiCeoPayroll(),
+        nowMillis: Long = System.currentTimeMillis()
     ): Fire8HealthSnapshot {
         val findings = mutableListOf<HealthFinding>()
         var score = 100
+
+        val totals = DailyFinanceCalculator.computeTotals(transactions)
+        val daily = DailyFinanceCalculator.computeDailySummaries(transactions, nowMillis)
+        val todaySummary = daily.firstOrNull { it.isToday }
+        val yesterdaySummary = daily.firstOrNull { it.isYesterday }
+        val todayKey = todaySummary?.dayKey ?: DailyFinanceCalculator.dayKeyForMillis(nowMillis)
+        val monthKey = todayKey.take(7)
+
+        val todayDeposits = todaySummary?.approvedDeposits ?: 0L
+        val todayWithdrawals = todaySummary?.approvedWithdrawals ?: 0L
+        val todayProfit = todaySummary?.profit ?: 0L
+        val yesterdayProfit = yesterdaySummary?.profit ?: 0L
+        val allTimeProfit = totals.totalProfit
+
+        val activeEmployeeSalarySum = aiEmployees.filter { it.isActive }.sumOf { it.monthlySalary }
+        val monthlyPayrollBudget = ceoPayroll.ceoMonthlySalary + activeEmployeeSalarySum
+        val totalEmployeePaid = aiEmployees.sumOf { it.totalPaid }
+        val totalPayrollPaid = ceoPayroll.totalCeoPaid + totalEmployeePaid
+        val netProfitAfterPayroll = allTimeProfit - totalPayrollPaid
 
         val proofConflicts = tournaments.count { it.resultDisputed }
         val liveRooms = tournaments.count { it.parsedStatus == TournamentStatus.LIVE }
@@ -62,12 +97,6 @@ object Fire8HealthScanner {
         }
         val pendingDeposits = transactions.count { it.parsedType == TransactionType.DEPOSIT && it.parsedStatus == TransactionStatus.PENDING }
         val pendingWithdrawals = transactions.count { it.parsedType == TransactionType.WITHDRAWAL && it.parsedStatus == TransactionStatus.PENDING }
-        val totalDepositValue = transactions
-            .filter { it.parsedType == TransactionType.DEPOSIT && it.parsedStatus == TransactionStatus.APPROVED }
-            .sumOf { it.amount }
-        val totalWithdrawValue = transactions
-            .filter { it.parsedType == TransactionType.WITHDRAWAL && it.parsedStatus == TransactionStatus.APPROVED }
-            .sumOf { it.amount }
         val bannedUsers = users.count { it.isEffectivelyBanned() }
         val staffCount = users.count { it.role.equals("staff", ignoreCase = true) }
 
@@ -144,6 +173,18 @@ object Fire8HealthScanner {
             )
         }
 
+        if (todayProfit < 0L) {
+            score -= 10
+            findings += HealthFinding(
+                id = "today_loss",
+                severity = HealthSeverity.WARNING,
+                title = "Today is at a loss (₹$todayProfit)",
+                detail = "Approved withdrawals exceeded today's deposits. Review prize pool and entry volume.",
+                actionLabel = "Open Wallet",
+                target = HealthJumpTarget.WALLET
+            )
+        }
+
         if (appConfig.referralBonus <= 0L) {
             score -= 6
             findings += HealthFinding(
@@ -172,17 +213,21 @@ object Fire8HealthScanner {
                 id = "all_clear",
                 severity = HealthSeverity.GROWTH,
                 title = "All queues healthy & clear",
-                detail = "Zero conflicts or stalled rooms. Ask AI CEO for your next growth campaign.",
+                detail = "Zero conflicts or stalled rooms. Call AI CEO for your daily Nepali growth briefing.",
                 actionLabel = "Review Setup",
                 target = HealthJumpTarget.SETUP
             )
         }
 
         val summary = buildString {
+            appendLine("Date (Nepal Time): $todayKey (Payroll Month: $monthKey)")
             appendLine("Users: ${users.size} total (Staff: $staffCount, Banned: $bannedUsers)")
             appendLine("Tournaments: ${tournaments.size} active/visible (LIVE: $liveRooms, Proof Conflicts: $proofConflicts, Expired CS Rooms: $expiredCsRooms)")
             appendLine("Wallet Queue: Pending Deposits=$pendingDeposits, Pending Withdrawals=$pendingWithdrawals")
-            appendLine("Approved Totals: Deposits=₹$totalDepositValue, Withdrawals=₹$totalWithdrawValue")
+            appendLine("Today Finance (NPT): Deposits=₹$todayDeposits, Withdrawals=₹$todayWithdrawals, Today Net=${if (todayProfit >= 0) "PROFIT" else "LOSS"} ₹$todayProfit")
+            appendLine("Yesterday Profit/Loss: ₹$yesterdayProfit")
+            appendLine("All-Time Finance: Deposits=₹${totals.totalApprovedDeposits}, Withdrawals=₹${totals.totalApprovedWithdrawals}, Gross Profit/Loss=₹$allTimeProfit")
+            appendLine("AI Payroll: CEO Salary=₹${ceoPayroll.ceoMonthlySalary}/mo (Paid=$monthKey? ${ceoPayroll.isCeoPaidForMonth(monthKey)}), Active AI Employees=${aiEmployees.count { it.isActive }} (₹$activeEmployeeSalarySum/mo), Total Monthly Payroll=₹$monthlyPayrollBudget, Total Paid All-Time=₹$totalPayrollPaid, Net Profit After AI Payroll=₹$netProfitAfterPayroll")
             appendLine("Custom Issues Open: Room=$openRoomIssues, Wallet/Ref=$openWalletIssues, Account/Other=$openOtherIssues, DeletionRequests=$openDeletions")
             appendLine("Config: Commission=${appConfig.commissionPercent}%, PerKill=₹${appConfig.perKillReward}, ReferralBonus=₹${appConfig.referralBonus}, MinDeposit=₹${appConfig.minDeposit}, MaxDeposit=₹${appConfig.effectiveMaxDeposit}, MinWithdraw=₹${appConfig.minWithdrawal}, MaxWithdraw=₹${appConfig.effectiveMaxWithdrawal}, UpdateEnabled=${appConfig.updateEnabled}, LatestVersion=v${appConfig.latestVersionName}")
             if (findings.isNotEmpty()) {
@@ -193,7 +238,17 @@ object Fire8HealthScanner {
         return Fire8HealthSnapshot(
             localScore = score.coerceIn(10, 100),
             findings = findings,
-            promptSummary = summary
+            promptSummary = summary,
+            todayKey = todayKey,
+            monthKey = monthKey,
+            todayDeposits = todayDeposits,
+            todayWithdrawals = todayWithdrawals,
+            todayProfit = todayProfit,
+            yesterdayProfit = yesterdayProfit,
+            allTimeProfit = allTimeProfit,
+            monthlyPayrollBudget = monthlyPayrollBudget,
+            totalPayrollPaid = totalPayrollPaid,
+            netProfitAfterPayroll = netProfitAfterPayroll
         )
     }
 }
