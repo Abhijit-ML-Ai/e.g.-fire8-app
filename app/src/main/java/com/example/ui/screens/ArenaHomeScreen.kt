@@ -70,6 +70,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,6 +86,7 @@ import com.example.data.model.TournamentMode
 import com.example.data.model.TournamentStatus
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.ui.components.ArenaTournamentSkeletonList
 import com.example.ui.components.ClashSquadSettingsCard
 import com.example.ui.components.ConfirmMatchLossDialog
 import com.example.ui.components.CopyableCredentialRow
@@ -93,15 +95,25 @@ import com.example.ui.components.CreatorRoomCredentialsDialog
 import com.example.ui.components.CsMatchStageStrip
 import com.example.ui.components.EditIdentityDialog
 import com.example.ui.components.EmptyArenaBox
+import com.example.ui.components.ExpandableSearchBar
 import com.example.ui.components.FullMapSlotSheet
+import com.example.ui.components.GlidingModeTabBar
+import com.example.ui.components.GlidingTabItem
+import com.example.ui.components.LiquidHeartButton
 import com.example.ui.components.ManageUserClashSquadDialog
 import com.example.ui.components.MatchReminderPickerDialog
 import com.example.ui.components.ModeBadge
+import com.example.ui.components.MorphButtonState
 import com.example.ui.components.NotificationCenterDialog
+import com.example.ui.components.OriginAwareMenuButton
+import com.example.ui.components.OriginMenuAction
 import com.example.ui.components.PlayerIdentityPill
+import com.example.ui.components.ProgressMorphButton
 import com.example.ui.components.TournamentStatusBadge
 import com.example.ui.components.WinningScreenshotUploadDialog
 import com.example.ui.components.decodeQrBase64
+import com.example.ui.components.magneticPress
+import com.example.ui.components.velocityTilt
 import com.example.util.MatchReminderHelper
 import com.example.util.NepalTimeHelper
 import com.example.util.NotificationInboxStore
@@ -182,12 +194,28 @@ fun ArenaHomeScreen(
 ) {
     var modeFilter by remember { mutableStateOf<TournamentMode?>(null) }
     var statusFilter by remember { mutableStateOf<TournamentStatus?>(null) }
+    var searchExpanded by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var showQuickMenu by remember { mutableStateOf(false) }
+    var favoritesOnly by remember { mutableStateOf(false) }
+    var joiningTournamentId by remember { mutableStateOf<String?>(null) }
     var detailTournament by remember { mutableStateOf<Tournament?>(null) }
     var showEditIdentity by remember { mutableStateOf(false) }
     var showCreateUserCs by remember { mutableStateOf(false) }
     var hostRoomTournament by remember { mutableStateOf<Tournament?>(null) }
     var manageCsTournament by remember { mutableStateOf<Tournament?>(null) }
     val context = LocalContext.current
+    val favPrefs = remember(context) {
+        context.getSharedPreferences("fire8_favorite_rooms", android.content.Context.MODE_PRIVATE)
+    }
+    var favoriteIds by remember {
+        mutableStateOf(favPrefs.getStringSet("ids", emptySet())?.toSet() ?: emptySet())
+    }
+    val toggleFavorite: (String) -> Unit = { id ->
+        val next = if (favoriteIds.contains(id)) favoriteIds - id else favoriteIds + id
+        favoriteIds = next
+        favPrefs.edit().putStringSet("ids", next).apply()
+    }
     val activeReminders by MatchReminderHelper.remindersFlow.collectAsStateWithLifecycle()
     var reminderTarget by remember { mutableStateOf<Pair<Tournament, Long>?>(null) }
     var screenshotTarget by remember { mutableStateOf<Pair<Tournament, Registration>?>(null) }
@@ -195,6 +223,9 @@ fun ArenaHomeScreen(
     var showNotifications by remember { mutableStateOf(false) }
     val inboxNotifications by NotificationInboxStore.items.collectAsStateWithLifecycle()
     val unreadNotifCount by NotificationInboxStore.unreadCount.collectAsStateWithLifecycle()
+    LaunchedEffect(isBusy) {
+        if (!isBusy) joiningTournamentId = null
+    }
     LaunchedEffect(Unit) {
         MatchReminderHelper.getActiveReminders(context)
         NotificationInboxStore.ensureLoaded(context)
@@ -360,6 +391,39 @@ fun ArenaHomeScreen(
                             )
                         }
                     }
+                    OriginAwareMenuButton(
+                        expanded = showQuickMenu,
+                        onExpandedChange = { showQuickMenu = it },
+                        badgeCount = unreadNotifCount,
+                        actions = listOf(
+                            OriginMenuAction(
+                                label = if (favoritesOnly) "Show All Rooms" else "Saved Rooms (${favoriteIds.size})",
+                                icon = Icons.Default.Favorite,
+                                tint = if (favoritesOnly) CrimsonFire else SolarAmber,
+                                testTag = "menu_toggle_favorites",
+                                onClick = { favoritesOnly = !favoritesOnly }
+                            ),
+                            OriginMenuAction(
+                                label = "Notifications",
+                                icon = Icons.Default.Notifications,
+                                tint = SolarAmber,
+                                badge = if (unreadNotifCount > 0) unreadNotifCount.toString() else null,
+                                onClick = { showNotifications = true }
+                            ),
+                            OriginMenuAction(
+                                label = "Wallet (₹${profile?.totalCombinedBalance ?: 0})",
+                                icon = Icons.Default.AccountBalanceWallet,
+                                tint = EmeraldWin,
+                                onClick = onNavigateToWallet
+                            ),
+                            OriginMenuAction(
+                                label = "Create Clash Squad",
+                                icon = Icons.Default.Add,
+                                tint = TacticalCyan,
+                                onClick = openCreateCsAction
+                            )
+                        )
+                    )
                 }
             }
         }
@@ -528,7 +592,9 @@ fun ArenaHomeScreen(
                             containerColor = accentColor,
                             contentColor = ObsidianBg
                         ),
-                        modifier = Modifier.testTag("user_create_cs_button")
+                        modifier = Modifier
+                            .magneticPress(7f)
+                            .testTag("user_create_cs_button")
                     ) {
                         Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -538,154 +604,91 @@ fun ArenaHomeScreen(
             }
         }
 
-        // Highlighted Mode Selector (All Modes • Full Map • Clash Squad) + Status Filter Chips
+        // Highlighted Mode Selector (Tab Pill Glide) + Search Expand + Status Filter Chips
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val selectedModeIndex = when (modeFilter) {
+                    null -> 0
+                    TournamentMode.FULL_MAP -> 1
+                    TournamentMode.CLASH_SQUAD -> 2
+                }
+                GlidingModeTabBar(
+                    items = listOf(
+                        GlidingTabItem("All Modes", Icons.Default.SportsEsports, SolarAmber, "filter_all_modes"),
+                        GlidingTabItem("Full Map", Icons.Default.Groups, EmeraldWin, "filter_full_map"),
+                        GlidingTabItem("Clash Squad", Icons.Default.Bolt, TacticalCyan, "filter_clash_squad")
+                    ),
+                    selectedIndex = selectedModeIndex,
+                    onSelect = { index ->
+                        modeFilter = when (index) {
+                            1 -> if (modeFilter == TournamentMode.FULL_MAP) null else TournamentMode.FULL_MAP
+                            2 -> if (modeFilter == TournamentMode.CLASH_SQUAD) null else TournamentMode.CLASH_SQUAD
+                            else -> null
+                        }
+                    }
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val allSelected = modeFilter == null
-                    Surface(
-                        onClick = { modeFilter = null },
-                        color = if (allSelected) SolarAmber else SolarAmber.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.5.dp, SolarAmber),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("filter_all_modes")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
+                    if (!searchExpanded) {
+                        LazyRow(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                Icons.Default.SportsEsports,
-                                contentDescription = "All Modes",
-                                tint = if (allSelected) ObsidianBg else SolarAmber,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "All Modes",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (allSelected) ObsidianBg else SolarAmber,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    val fmSelected = modeFilter == TournamentMode.FULL_MAP
-                    Surface(
-                        onClick = {
-                            modeFilter = if (fmSelected) null else TournamentMode.FULL_MAP
-                        },
-                        color = if (fmSelected) EmeraldWin else EmeraldWin.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.5.dp, EmeraldWin),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("filter_full_map")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Default.Groups,
-                                contentDescription = "Full Map",
-                                tint = if (fmSelected) ObsidianBg else EmeraldWin,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "Full Map",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (fmSelected) ObsidianBg else EmeraldWin,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    val csSelected = modeFilter == TournamentMode.CLASH_SQUAD
-                    Surface(
-                        onClick = {
-                            modeFilter = if (csSelected) null else TournamentMode.CLASH_SQUAD
-                        },
-                        color = if (csSelected) TacticalCyan else TacticalCyan.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.5.dp, TacticalCyan),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("filter_clash_squad")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Default.Bolt,
-                                contentDescription = "Clash Squad",
-                                tint = if (csSelected) ObsidianBg else TacticalCyan,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "Clash Squad",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (csSelected) ObsidianBg else TacticalCyan,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
-                        FilterChip(
-                            selected = statusFilter == null,
-                            onClick = { statusFilter = null },
-                            label = { Text("All Status") }
-                        )
-                    }
-                    TournamentStatus.entries
-                        .filter { it != TournamentStatus.COMPLETED }
-                        .forEach { st ->
                             item {
                                 FilterChip(
-                                    selected = statusFilter == st,
-                                    onClick = { statusFilter = if (statusFilter == st) null else st },
-                                    label = { Text(st.displayName) }
+                                    selected = statusFilter == null && !favoritesOnly,
+                                    onClick = {
+                                        statusFilter = null
+                                        favoritesOnly = false
+                                    },
+                                    label = { Text("All Status") }
                                 )
                             }
+                            if (favoriteIds.isNotEmpty() || favoritesOnly) {
+                                item {
+                                    FilterChip(
+                                        selected = favoritesOnly,
+                                        onClick = { favoritesOnly = !favoritesOnly },
+                                        label = { Text("Saved (${favoriteIds.size})") },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = CrimsonFire.copy(alpha = 0.22f),
+                                            selectedLabelColor = CrimsonFire
+                                        )
+                                    )
+                                }
+                            }
+                            TournamentStatus.entries
+                                .filter { it != TournamentStatus.COMPLETED }
+                                .forEach { st ->
+                                    item {
+                                        FilterChip(
+                                            selected = statusFilter == st,
+                                            onClick = { statusFilter = if (statusFilter == st) null else st },
+                                            label = { Text(st.displayName) }
+                                        )
+                                    }
+                                }
                         }
+                    }
+                    ExpandableSearchBar(
+                        query = searchQuery,
+                        expanded = searchExpanded,
+                        onExpandedChange = { searchExpanded = it },
+                        onQueryChange = { searchQuery = it },
+                        modifier = if (searchExpanded) Modifier.fillMaxWidth() else Modifier
+                    )
                 }
             }
         }
 
-        // Tournament List
+        // Tournament List with Skeleton Handoff
         when (tournamentsState) {
             is UiState.Loading -> {
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = SolarAmber)
-                    }
+                    ArenaTournamentSkeletonList(count = 3)
                 }
             }
             is UiState.Error -> {
@@ -698,16 +701,30 @@ fun ArenaHomeScreen(
                 }
             }
             is UiState.Success -> {
+                val cleanQuery = searchQuery.trim().lowercase(Locale.ROOT)
                 val filtered = tournamentsState.data.filter { tour ->
-                    (modeFilter == null || tour.parsedMode == modeFilter) &&
-                        (statusFilter == null || tour.parsedStatus == statusFilter)
+                    val matchesMode = modeFilter == null || tour.parsedMode == modeFilter
+                    val matchesStatus = statusFilter == null || tour.parsedStatus == statusFilter
+                    val matchesFav = !favoritesOnly || favoriteIds.contains(tour.id)
+                    val matchesSearch = cleanQuery.isEmpty() ||
+                        tour.title.lowercase(Locale.ROOT).contains(cleanQuery) ||
+                        tour.mapName.lowercase(Locale.ROOT).contains(cleanQuery) ||
+                        tour.teamType.lowercase(Locale.ROOT).contains(cleanQuery) ||
+                        tour.createdByName.lowercase(Locale.ROOT).contains(cleanQuery)
+                    matchesMode && matchesStatus && matchesFav && matchesSearch
                 }
                 if (filtered.isEmpty()) {
                     item {
                         EmptyArenaBox(
                             icon = { Icon(Icons.Default.SportsEsports, null, tint = SolarAmber, modifier = Modifier.size(40.dp)) },
-                            title = "No custom rooms open yet",
-                            subtitle = "Staff or Admin can create Full Map and Clash Squad rooms, or players can create Clash Squad."
+                            title = if (cleanQuery.isNotEmpty() || favoritesOnly) "No matching rooms found" else "No custom rooms open yet",
+                            subtitle = if (cleanQuery.isNotEmpty()) {
+                                "Try another room title, map, or clear your search."
+                            } else if (favoritesOnly) {
+                                "Tap the heart icon on any room to save it here."
+                            } else {
+                                "Staff or Admin can create Full Map and Clash Squad rooms, or players can create Clash Squad."
+                            }
                         )
                     }
                 } else {
@@ -721,6 +738,9 @@ fun ArenaHomeScreen(
                             myProofSubmitted = myReg?.hasSubmittedResult == true,
                             myClaim = myReg?.matchResultClaim ?: "",
                             isCreator = profile?.userId != null && tournament.createdBy == profile.userId,
+                            isFavorited = favoriteIds.contains(tournament.id),
+                            isJoining = isBusy && joiningTournamentId == tournament.id,
+                            onToggleFavorite = { toggleFavorite(tournament.id) },
                             onOpenDetails = {
                                 onSelectTournament(tournament.id)
                                 detailTournament = tournament
@@ -743,6 +763,7 @@ fun ArenaHomeScreen(
                                 if (!profile.hasCompleteGameIdentity) {
                                     showEditIdentity = true
                                 } else {
+                                    joiningTournamentId = tournament.id
                                     onJoinTournament(tournament, profile)
                                 }
                             },
@@ -767,6 +788,7 @@ fun ArenaHomeScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = 16.dp)
+                    .magneticPress(7f)
                     .testTag("home_fab_create_cs")
             )
         }
@@ -962,6 +984,9 @@ private fun TournamentCard(
     myProofSubmitted: Boolean,
     myClaim: String,
     isCreator: Boolean,
+    isFavorited: Boolean = false,
+    isJoining: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
     onOpenDetails: () -> Unit,
     onManageSettings: () -> Unit,
     onShareCredentials: () -> Unit,
@@ -987,6 +1012,7 @@ private fun TournamentCard(
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .velocityTilt(4f)
             .testTag("tournament_card_${tournament.id}")
     ) {
         Column {
@@ -1085,7 +1111,7 @@ private fun TournamentCard(
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .padding(start = 14.dp, end = 58.dp, top = 8.dp, bottom = 8.dp)
                 ) {
                     Text(
                         text = tournament.title,
@@ -1103,6 +1129,14 @@ private fun TournamentCard(
                         )
                     }
                 }
+                LiquidHeartButton(
+                    favorited = isFavorited,
+                    onToggle = onToggleFavorite,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 6.dp, bottom = 4.dp)
+                        .testTag("favorite_room_${tournament.id}")
+                )
             }
 
             Column(
@@ -1364,25 +1398,24 @@ private fun TournamentCard(
                         }
                     } else {
                         val isExpiredNow = tournament.isAutoCloseExpired(nowMs)
-                        Button(
-                            onClick = onQuickJoin,
+                        val joinLabel = when {
+                            isExpiredNow -> "CLOSED"
+                            tournament.seatsLeft == 0L -> "FULL"
+                            else -> "Join ₹${tournament.entryFee}"
+                        }
+                        ProgressMorphButton(
+                            text = joinLabel,
+                            state = if (isJoining) MorphButtonState.LOADING else MorphButtonState.IDLE,
                             enabled = tournament.parsedStatus == TournamentStatus.UPCOMING &&
                                 tournament.seatsLeft > 0 &&
                                 !isExpiredNow,
-                            colors = ButtonDefaults.buttonColors(containerColor = SolarAmber, contentColor = ObsidianBg),
+                            onClick = onQuickJoin,
+                            containerColor = SolarAmber,
+                            contentColor = ObsidianBg,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("join_button_${tournament.id}")
-                        ) {
-                            Text(
-                                text = when {
-                                    isExpiredNow -> "CLOSED"
-                                    tournament.seatsLeft == 0L -> "FULL"
-                                    else -> "Join ₹${tournament.entryFee}"
-                                },
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        )
                     }
                     if (tournament.parsedStatus == TournamentStatus.UPCOMING) {
                         Surface(

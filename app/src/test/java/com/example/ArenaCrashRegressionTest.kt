@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.AppConfig
 import com.example.data.model.CompletedMatch
@@ -1976,7 +1977,13 @@ class ArenaCrashRegressionTest {
             .performScrollToNode(hasTestTag("request_data_deletion_button"))
         composeRule.onNodeWithTag("request_data_deletion_button").performClick()
         composeRule.waitForIdle()
+        // Quick tap must not trigger destructive account deletion
         composeRule.onNodeWithTag("confirm_data_deletion_button").performClick()
+        composeRule.waitForIdle()
+        org.junit.Assert.assertEquals("", submittedSubject)
+        // Holding the button past holdDurationMillis confirms deletion
+        composeRule.onNodeWithTag("confirm_data_deletion_button").performTouchInput { down(center) }
+        composeRule.mainClock.advanceTimeBy(1100L)
         composeRule.waitForIdle()
         org.junit.Assert.assertEquals("Account & Data Deletion Request", submittedSubject)
     }

@@ -63,9 +63,11 @@ import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
 import com.example.data.repository.ArenaRepository
 import com.example.ui.components.EditIdentityDialog
+import com.example.ui.components.HoldToConfirmButton
 import com.example.ui.components.RaiseDisputeDialog
 import com.example.ui.components.ReferralProgramCard
 import com.example.ui.components.RoleBadge
+import com.example.ui.components.SquashToggleSwitch
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.UserAppUpdateCard
 import com.example.ui.components.UserDisputesCard
@@ -289,16 +291,15 @@ fun ProfileAndPoliciesScreen(
                                 )
                             }
                         }
-                        Switch(
+                        SquashToggleSwitch(
                             checked = bgMusicEnabled,
                             onCheckedChange = { enabled ->
                                 BackgroundMusicPlayer.setEnabled(context, enabled)
                                 onShowMessage(if (enabled) "Background music turned ON." else "Background music muted.")
                             },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = ObsidianBg,
-                                checkedTrackColor = SolarAmber
-                            ),
+                            checkedThumbColor = ObsidianBg,
+                            checkedTrackColor = SolarAmber,
+                            contentDescriptionText = "Toggle Background Music",
                             modifier = Modifier.testTag("bg_music_switch")
                         )
                     }
@@ -444,8 +445,10 @@ fun ProfileAndPoliciesScreen(
                 )
             },
             confirmButton = {
-                Button(
-                    onClick = {
+                HoldToConfirmButton(
+                    text = "Hold to Delete",
+                    holdingText = "Keep holding...",
+                    onConfirmed = {
                         onSubmitDispute(
                             DisputeCategory.OTHER,
                             "Account & Data Deletion Request",
@@ -457,11 +460,8 @@ fun ProfileAndPoliciesScreen(
                         showDeleteAccountDialog = false
                         onShowMessage("Account deletion request submitted to Admin.")
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonFire, contentColor = TextPrimary),
                     modifier = Modifier.testTag("confirm_data_deletion_button")
-                ) {
-                    Text("Submit Request", fontWeight = FontWeight.Bold)
-                }
+                )
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteAccountDialog = false }) {
