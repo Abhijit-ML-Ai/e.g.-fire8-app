@@ -595,6 +595,9 @@ class ArenaExtraRepository(
                 "lastBriefingDate" to payroll.lastBriefingDate.take(16),
                 "lastBriefingText" to payroll.lastBriefingText.take(6000),
                 "preferredLanguage" to if (payroll.isNepali) "ne" else "en",
+                "autoPilotEnabled" to payroll.autoPilotEnabled,
+                "lastAutoPilotDate" to payroll.lastAutoPilotDate.take(16),
+                "lastAutoPilotSummary" to payroll.lastAutoPilotSummary.take(4000),
                 "updatedBy" to uid,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -627,6 +630,9 @@ class ArenaExtraRepository(
                 "lastBriefingDate" to current.lastBriefingDate.take(16),
                 "lastBriefingText" to current.lastBriefingText.take(6000),
                 "preferredLanguage" to if (current.isNepali) "ne" else "en",
+                "autoPilotEnabled" to current.autoPilotEnabled,
+                "lastAutoPilotDate" to current.lastAutoPilotDate.take(16),
+                "lastAutoPilotSummary" to current.lastAutoPilotSummary.take(4000),
                 "updatedBy" to uid,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -659,6 +665,9 @@ class ArenaExtraRepository(
                     "lastBriefingDate" to currentPayroll.lastBriefingDate.take(16),
                     "lastBriefingText" to currentPayroll.lastBriefingText.take(6000),
                     "preferredLanguage" to if (currentPayroll.isNepali) "ne" else "en",
+                    "autoPilotEnabled" to currentPayroll.autoPilotEnabled,
+                    "lastAutoPilotDate" to currentPayroll.lastAutoPilotDate.take(16),
+                    "lastAutoPilotSummary" to currentPayroll.lastAutoPilotSummary.take(4000),
                     "updatedBy" to uid,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -688,5 +697,49 @@ class ArenaExtraRepository(
             handleFirestoreError(e, OperationType.WRITE, "ai_ceo_payroll/ceo")
             Result.failure(e)
         }
+    }
+
+    // --- USER DEVICE & APPROXIMATE REGION TELEMETRY ---
+
+    suspend fun recordMyDeviceInfo(snapshot: com.example.util.DeviceSnapshot): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val path = "user_devices/$uid"
+        return try {
+            val payload = mapOf(
+                "userId" to uid,
+                "deviceHash" to snapshot.deviceHash.take(64),
+                "deviceBrand" to snapshot.deviceBrand.take(40),
+                "deviceModel" to snapshot.deviceModel.take(60),
+                "androidVersion" to snapshot.androidVersion.take(20),
+                "countryCode" to snapshot.countryCode.take(8),
+                "countryName" to snapshot.countryName.take(60),
+                "timezone" to snapshot.timezone.take(60),
+                "localeTag" to snapshot.localeTag.take(20),
+                "appVersion" to snapshot.appVersion.take(20),
+                "lastSeenAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("user_devices").document(uid).set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeAllUserDevices(): Flow<List<com.example.data.model.UserDeviceInfo>> = flow {
+        emitAll(
+            db.collection("user_devices")
+                .snapshots()
+                .map { snap ->
+                    snap.documents.mapNotNull { doc ->
+                        doc.toObject(
+                            com.example.data.model.UserDeviceInfo::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    }
+                }
+        )
     }
 }

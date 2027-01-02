@@ -376,6 +376,32 @@ class ArenaViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), com.example.data.model.AiCeoPayroll())
 
+    val allUserDevices: StateFlow<List<com.example.data.model.UserDeviceInfo>> =
+        isAdminFlow
+            .flatMapLatest { isAdmin ->
+                if (isAdmin && extraRepository != null) extraRepository.observeAllUserDevices()
+                else flowOf(emptyList())
+            }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                Log.w("ArenaVM", "Failed to load user devices", firestoreError ?: error)
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    fun recordMyDeviceInfo(context: android.content.Context) {
+        val repo = extraRepository ?: return
+        viewModelScope.launch {
+            runCatching {
+                val snapshot = com.example.util.DeviceTelemetryHelper.capture(context)
+                repo.recordMyDeviceInfo(snapshot)
+            }
+        }
+    }
+
     val selectedRegistrations: StateFlow<List<Registration>> =
         combine(_selectedTournamentId, isPrivilegedFlow) { id, privileged ->
             if (id.isNullOrBlank() || !privileged) null else id

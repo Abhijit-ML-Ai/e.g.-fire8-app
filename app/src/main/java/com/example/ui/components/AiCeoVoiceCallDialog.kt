@@ -1,7 +1,9 @@
 package com.example.ui.components
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -38,7 +41,9 @@ import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Summarize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -67,6 +72,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -127,7 +133,11 @@ fun AiCeoVoiceCallDialog(
     }
     var callError by remember { mutableStateOf<String?>(null) }
     var isAppCheckBlocked by remember { mutableStateOf(false) }
-    val appCheckStatus = remember(context, isAppCheckBlocked) { AppCheckDiagnostics.inspect(context) }
+    var verifyTokenDetail by remember { mutableStateOf<String?>(null) }
+    var testingToken by remember { mutableStateOf(false) }
+    var lastRequestText by remember { mutableStateOf("daily_briefing") }
+    var lastRequestIsBriefing by remember { mutableStateOf(true) }
+    val appCheckStatus = remember(context, isAppCheckBlocked, testingToken) { AppCheckDiagnostics.inspect(context) }
     var typedInput by remember { mutableStateOf("") }
     var hasMicPermission by remember {
         mutableStateOf(
@@ -143,6 +153,9 @@ fun AiCeoVoiceCallDialog(
         if (clean.isNotEmpty() && !isThinking) {
             callError = null
             isAppCheckBlocked = false
+            verifyTokenDetail = null
+            lastRequestText = clean
+            lastRequestIsBriefing = isBriefing
             isThinking = true
             founderTranscript = if (isBriefing) {
                 if (preferNepali) "आजको दैनिक रिपोर्ट" else "Today's daily briefing"
@@ -202,12 +215,17 @@ fun AiCeoVoiceCallDialog(
                     if (AiCeoService.isAppCheckError(e)) {
                         isAppCheckBlocked = true
                         ceoSubtitle = if (preferNepali) {
-                            "Firebase App Check ले यो फोनको टोकन रोकेको छ। तलको बटनबाट Debug UUID कपी गरी Firebase Console -> App Check -> Apps -> Manage debug tokens मा थप्नुहोस्।"
+                            "Firebase App Check ले यो फोनको टोकन रोकेको छ। तल देखाइएको पूरा UUID कपी गरी Firebase Console → App Check → Apps → Manage debug tokens → Value मा राख्नुहोस् (वा Release APK प्रयोग गर्नुहोस्)।"
                         } else {
-                            "Firebase App Check blocked this phone's token. Copy the Debug UUID below and add it in Firebase Console -> App Check -> Apps -> Manage debug tokens."
+                            "Firebase App Check blocked this phone's token. Match the full UUID below in Firebase Console → App Check → Apps → Manage debug tokens → Value (or install a Release APK)."
                         }
-                        callError = msg
+                        callError = AiCeoService.formatError(e)
                         onAppCheckError(msg)
+                        // Fetch the exact underlying App Check token-exchange result for diagnostics
+                        scope.launch {
+                            val check = AppCheckDiagnostics.verifyTokenNow(context)
+                            verifyTokenDetail = check.summary
+                        }
                     } else {
                         ceoSubtitle = if (preferNepali) "जवाफ लिन सकिएन। फेरि प्रयास गर्नुहोस्।" else "Could not get a reply. Please try again."
                         callError = msg
@@ -489,22 +507,131 @@ fun AiCeoVoiceCallDialog(
                                 Spacer(Modifier.height(4.dp))
                                 Text(err, style = MaterialTheme.typography.bodySmall, color = CrimsonFire)
                             }
-                            if (isAppCheckBlocked && appCheckStatus.isDebugBuild && !appCheckStatus.localDebugToken.isNullOrBlank()) {
-                                OutlinedButton(
-                                    onClick = {
-                                        clipboard.setText(AnnotatedString(appCheckStatus.localDebugToken))
-                                        Toast.makeText(
-                                            context,
-                                            "Debug UUID copied! Add it in App Check -> Apps -> Manage debug tokens.",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    },
-                                    border = BorderStroke(1.dp, WarningYellow.copy(alpha = 0.7f)),
+                            if (isAppCheckBlocked) {
+                                Surface(
+                                    color = WarningYellow.copy(alpha = 0.08f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, WarningYellow.copy(alpha = 0.45f)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Icon(Icons.Default.ContentCopy, null, tint = WarningYellow, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Copy Debug Token UUID", color = WarningYellow)
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        appCheckStatus.firebaseProjectId?.let { pid ->
+                                            Text(
+                                                text = "Project: $pid",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextSecondary
+                                            )
+                                        }
+                                        appCheckStatus.firebaseAppId?.let { aid ->
+                                            Text(
+                                                text = "App ID: $aid",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextSecondary
+                                            )
+                                        }
+                                        verifyTokenDetail?.let { detail ->
+                                            Text(
+                                                text = "Token check: $detail",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = SolarAmber
+                                            )
+                                        }
+                                        if (appCheckStatus.isDebugBuild && !appCheckStatus.localDebugToken.isNullOrBlank()) {
+                                            Text(
+                                                text = "Exact Phone Debug UUID (paste into Value, NOT Name):",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = WarningYellow,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Surface(
+                                                color = CarbonSurface,
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                SelectionContainer {
+                                                    Text(
+                                                        text = appCheckStatus.localDebugToken,
+                                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                                        color = TextPrimary,
+                                                        modifier = Modifier.padding(8.dp)
+                                                    )
+                                                }
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    clipboard.setText(AnnotatedString(appCheckStatus.localDebugToken.trim()))
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Full UUID copied! Paste in Value field under App Check → Apps → Manage debug tokens.",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                },
+                                                border = BorderStroke(1.dp, WarningYellow.copy(alpha = 0.7f)),
+                                                modifier = Modifier.fillMaxWidth().testTag("voice_call_copy_uuid_button")
+                                            ) {
+                                                Icon(Icons.Default.ContentCopy, null, tint = WarningYellow, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Copy Debug Token UUID", color = WarningYellow)
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            appCheckStatus.consoleAppsUrl?.let { url ->
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        runCatching {
+                                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                                        }.onFailure {
+                                                            clipboard.setText(AnnotatedString(url))
+                                                            Toast.makeText(context, "Link copied: $url", Toast.LENGTH_LONG).show()
+                                                        }
+                                                    },
+                                                    border = BorderStroke(1.dp, TacticalCyan.copy(alpha = 0.6f)),
+                                                    modifier = Modifier.weight(1f).testTag("voice_call_open_console_button")
+                                                ) {
+                                                    Icon(Icons.Default.OpenInNew, null, tint = TacticalCyan, modifier = Modifier.size(15.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("Console", color = TacticalCyan)
+                                                }
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    if (!testingToken && !isThinking) {
+                                                        testingToken = true
+                                                        verifyTokenDetail = "Checking token with Firebase..."
+                                                        scope.launch {
+                                                            try {
+                                                                val res = AppCheckDiagnostics.verifyTokenNow(context)
+                                                                verifyTokenDetail = res.summary
+                                                                if (res.isOk) {
+                                                                    isAppCheckBlocked = false
+                                                                    sendToCeo(lastRequestText, lastRequestIsBriefing)
+                                                                }
+                                                            } finally {
+                                                                testingToken = false
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                enabled = !testingToken && !isThinking,
+                                                border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.7f)),
+                                                modifier = Modifier.weight(1f).testTag("voice_call_retry_token_button")
+                                            ) {
+                                                if (testingToken) {
+                                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = EmeraldWin)
+                                                } else {
+                                                    Icon(Icons.Default.Refresh, null, tint = EmeraldWin, modifier = Modifier.size(15.dp))
+                                                }
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Retry & Test", color = EmeraldWin)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

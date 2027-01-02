@@ -525,6 +525,7 @@ private fun ArenaShell(
     val allDisputes by vm.allDisputes.collectAsStateWithLifecycle()
     val aiEmployees by vm.aiEmployees.collectAsStateWithLifecycle()
     val aiCeoPayroll by vm.aiCeoPayroll.collectAsStateWithLifecycle()
+    val allUserDevices by vm.allUserDevices.collectAsStateWithLifecycle()
     val selectedRegistrations by vm.selectedRegistrations.collectAsStateWithLifecycle()
     val selectedRoomCredentials by vm.selectedRoomCredentials.collectAsStateWithLifecycle()
     val isBusy by vm.isBusy.collectAsStateWithLifecycle()
@@ -545,6 +546,7 @@ private fun ArenaShell(
     }
     LaunchedEffect(Unit) {
         vm.refreshAppConfig()
+        vm.recordMyDeviceInfo(context)
         RoomNotificationHelper.ensureChannel(context)
         BackgroundAlertMonitor.start(context)
         BackgroundAlertJobService.schedulePeriodic(context)
@@ -1060,6 +1062,7 @@ private fun ArenaShell(
                             openAlertsSignal = pendingOpenAdminAlertsSignal,
                             aiEmployees = aiEmployees,
                             aiCeoPayroll = aiCeoPayroll,
+                            allUserDevices = allUserDevices,
                             onCreateAiEmployee = vm::createAiEmployee,
                             onUpdateAiEmployeeSalary = vm::updateAiEmployeeSalary,
                             onPayAiEmployeeSalary = vm::payAiEmployeeSalary,

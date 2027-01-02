@@ -2,7 +2,6 @@ package com.example
 
 import android.app.Application
 import com.example.util.BackgroundAlertJobService
-import com.example.util.BackgroundAlertMonitor
 import com.example.util.MatchReminderHelper
 import com.example.util.NotificationInboxStore
 import com.example.util.RoomNotificationHelper
@@ -17,7 +16,8 @@ class Fire8Application : Application() {
         NotificationInboxStore.ensureLoaded(this)
         RoomNotificationHelper.ensureChannel(this)
         MatchReminderHelper.rescheduleAllReminders(this)
-        BackgroundAlertMonitor.start(this)
+        // BackgroundAlertMonitor is started from MainActivity.onCreate() after configureAppCheck(this, intent)
+        // so no Firebase call runs before the App Check provider factory is installed.
         BackgroundAlertJobService.schedulePeriodic(this)
     }
 }

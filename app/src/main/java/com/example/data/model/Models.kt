@@ -770,11 +770,47 @@ data class AiCeoPayroll(
     val lastBriefingDate: String = "",
     val lastBriefingText: String = "",
     val preferredLanguage: String = "ne",
+    val autoPilotEnabled: Boolean = true,
+    val lastAutoPilotDate: String = "",
+    val lastAutoPilotSummary: String = "",
     val updatedBy: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val isNepali: Boolean get() = !preferredLanguage.equals("en", ignoreCase = true)
     fun isCeoPaidForMonth(monthKey: String): Boolean = lastCeoPaidMonth == monthKey && ceoMonthlySalary > 0L
 }
+
+@Keep
+@IgnoreExtraProperties
+data class UserDeviceInfo(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val deviceHash: String = "",
+    val deviceBrand: String = "",
+    val deviceModel: String = "",
+    val androidVersion: String = "",
+    val countryCode: String = "",
+    val countryName: String = "",
+    val timezone: String = "",
+    val localeTag: String = "",
+    val appVersion: String = "",
+    @ServerTimestamp val lastSeenAt: Timestamp? = null
+) {
+    val deviceSummary: String
+        get() = listOf(deviceBrand, deviceModel).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Unknown Device" } +
+            if (androidVersion.isNotBlank()) " • Android $androidVersion" else ""
+
+    val locationSummary: String
+        get() {
+            val country = when {
+                countryName.isNotBlank() && countryCode.isNotBlank() -> "$countryName ($countryCode)"
+                countryName.isNotBlank() -> countryName
+                countryCode.isNotBlank() -> countryCode
+                else -> "Unknown"
+            }
+            return if (timezone.isNotBlank()) "$country • $timezone" else country
+        }
+}
+
 
 

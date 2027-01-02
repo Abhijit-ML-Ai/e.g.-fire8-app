@@ -22,8 +22,14 @@ data class AppCheckStatus(
     val intentTokenPresent: Boolean,
     val localDebugToken: String?,
     val recaptchaConfigured: Boolean,
+    val firebaseProjectId: String? = null,
+    val firebaseAppId: String? = null,
     val summary: String
-)
+) {
+    val consoleAppsUrl: String?
+        get() = firebaseProjectId?.takeIf { it.isNotBlank() }
+            ?.let { "https://console.firebase.google.com/project/$it/appcheck/apps" }
+}
 
 data class AppCheckVerifyResult(
     val isOk: Boolean,
@@ -48,6 +54,15 @@ object AppCheckDiagnostics {
 
     fun inspect(context: Context): AppCheckStatus {
         val isDebug = BuildConfig.DEBUG
+        val options = runCatching {
+            if (FirebaseApp.getApps(context).isEmpty()) {
+                FirebaseApp.initializeApp(context)
+            }
+            FirebaseApp.getInstance().options
+        }.getOrNull()
+        val projectId = options?.projectId?.takeIf { it.isNotBlank() }
+        val appId = options?.applicationId?.takeIf { it.isNotBlank() }
+
         if (isDebug) {
             val localToken = runCatching {
                 if (FirebaseApp.getApps(context).isEmpty()) {
@@ -62,14 +77,16 @@ object AppCheckDiagnostics {
             val summary = when {
                 !lastInitError.isNullOrBlank() -> "App Check init error: $lastInitError"
                 lastIntentTokenPresent -> "Debug token received from launch intent."
-                !localToken.isNullOrBlank() -> "This debug APK generated a local UUID that isn't registered yet. Copy it below and add it in Firebase Console → App Check → Manage debug tokens, or install a Release APK (uses reCAPTCHA automatically)."
-                else -> "No debug token found yet. Register your debug UUID in Firebase Console → App Check → Manage debug tokens, or install a Release APK."
+                !localToken.isNullOrBlank() -> "Debug APK token below must match the Value field (not Name) under Firebase Console → App Check → Apps → Manage debug tokens for this exact App ID. Reinstalling or clearing data generates a new UUID. Release APKs use reCAPTCHA automatically."
+                else -> "No debug token stored yet. Register your debug UUID in Firebase Console → App Check → Apps → Manage debug tokens, or install a Release APK."
             }
             return AppCheckStatus(
                 isDebugBuild = true,
                 intentTokenPresent = lastIntentTokenPresent,
                 localDebugToken = localToken,
                 recaptchaConfigured = false,
+                firebaseProjectId = projectId,
+                firebaseAppId = appId,
                 summary = summary
             )
         } else {
@@ -86,6 +103,8 @@ object AppCheckDiagnostics {
                 intentTokenPresent = false,
                 localDebugToken = null,
                 recaptchaConfigured = configured,
+                firebaseProjectId = projectId,
+                firebaseAppId = appId,
                 summary = summary
             )
         }

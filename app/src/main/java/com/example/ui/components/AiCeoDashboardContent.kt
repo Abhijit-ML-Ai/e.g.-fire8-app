@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.net.Uri
 import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -19,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
@@ -66,9 +70,11 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.ai.AiCeoAutoPilot
 import com.example.ai.AiCeoService
 import com.example.ai.ExecutiveAuditReport
 import com.example.ai.Fire8HealthScanner
@@ -159,6 +165,7 @@ fun AiCeoDashboardContent(
     allDisputes: List<DisputeTicket>,
     aiEmployees: List<AiEmployee>,
     aiCeoPayroll: AiCeoPayroll = AiCeoPayroll(),
+    allUserDevices: List<com.example.data.model.UserDeviceInfo> = emptyList(),
     isBusy: Boolean,
     onJumpToTarget: (HealthJumpTarget) -> Unit,
     onApplyConfigSuggestion: (AppConfig) -> Unit,
@@ -224,6 +231,14 @@ fun AiCeoDashboardContent(
     var connectionStatusMsg by remember { mutableStateOf<String?>(null) }
     val hasRoomManager = remember(aiEmployees) {
         aiEmployees.any { it.parsedSpecialty == AiEmployeeSpecialty.ROOM_MANAGER }
+    }
+    var autoPilotRunning by remember { mutableStateOf(false) }
+    var autoPilotCheckedKey by remember { mutableStateOf("") }
+    val multiDeviceCount = remember(allUserDevices) {
+        allUserDevices
+            .filter { it.deviceHash.isNotBlank() }
+            .groupBy { it.deviceHash }
+            .count { it.value.size > 1 }
     }
 
     val setLanguage: (Boolean) -> Unit = { nepali ->
@@ -322,6 +337,49 @@ fun AiCeoDashboardContent(
         }
     }
 
+    val runAutoPilot: (Boolean) -> Unit = { applyActions ->
+        if (!autoPilotRunning) {
+            autoPilotRunning = true
+            val decision = AiCeoAutoPilot.evaluate(
+                snapshot = healthSnapshot,
+                appConfig = appConfig,
+                users = allUsers,
+                devices = allUserDevices,
+                tournaments = tournaments,
+                transactions = allTransactions,
+                disputes = allDisputes,
+                preferNepali = preferNepali
+            )
+            if (applyActions) {
+                decision.suggestedConfig?.let { cfg -> onApplyConfigSuggestion(cfg) }
+                decision.suggestedRoom?.let { room -> onCreateCustomRoom(room) }
+            }
+            onSaveAiCeoPayroll(
+                aiCeoPayroll.copy(
+                    lastAutoPilotDate = healthSnapshot.todayKey,
+                    lastAutoPilotSummary = decision.summaryText.take(4000),
+                    preferredLanguage = if (preferNepali) "ne" else "en"
+                )
+            )
+            autoPilotRunning = false
+            onShowMessage(
+                if (preferNepali) "AI CEO Auto-Pilot निर्णय तयार भयो!" else "AI CEO Auto-Pilot decision saved!"
+            )
+        }
+    }
+
+    // Automatically run once per day when Auto-Pilot is ON and Admin opens the AI CEO panel.
+    LaunchedEffect(aiCeoPayroll.autoPilotEnabled, aiCeoPayroll.lastAutoPilotDate, healthSnapshot.todayKey, allUsers.size) {
+        if (aiCeoPayroll.autoPilotEnabled &&
+            aiCeoPayroll.lastAutoPilotDate != healthSnapshot.todayKey &&
+            autoPilotCheckedKey != healthSnapshot.todayKey &&
+            allUsers.isNotEmpty()
+        ) {
+            autoPilotCheckedKey = healthSnapshot.todayKey
+            runAutoPilot(false)
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         LazyRow(
             modifier = Modifier
@@ -409,13 +467,34 @@ fun AiCeoDashboardContent(
                         style = MaterialTheme.typography.bodySmall,
                         color = TextPrimary
                     )
-                    if (appCheckStatus.isDebugBuild && !appCheckStatus.localDebugToken.isNullOrBlank()) {
-                        val tok = appCheckStatus.localDebugToken
+                    appCheckStatus.firebaseProjectId?.let { pid ->
                         Text(
-                            text = "Phone Token ID: ${tok.take(8)}…${tok.takeLast(4)}",
+                            text = "Project: $pid" + (appCheckStatus.firebaseAppId?.let { " • App ID: $it" } ?: ""),
                             style = MaterialTheme.typography.labelSmall,
-                            color = SolarAmber
+                            color = TextSecondary
                         )
+                    }
+                    if (appCheckStatus.isDebugBuild && !appCheckStatus.localDebugToken.isNullOrBlank()) {
+                        Text(
+                            text = "Exact Phone Debug UUID (paste into Value, NOT Name):",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = SolarAmber,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Surface(
+                            color = CarbonSurface,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            SelectionContainer {
+                                Text(
+                                    text = appCheckStatus.localDebugToken,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = TextPrimary,
+                                    modifier = Modifier.padding(8.dp)
+                                )
+                            }
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -442,12 +521,30 @@ fun AiCeoDashboardContent(
                                     onShowMessage("Debug UUID copied. Paste into Firebase Console -> App Check -> Apps -> Manage debug tokens -> Value.")
                                 },
                                 border = BorderStroke(1.dp, WarningYellow.copy(alpha = 0.7f)),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).testTag("app_check_copy_uuid_button")
                             ) {
                                 Icon(Icons.Default.ContentCopy, null, tint = WarningYellow, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Copy UUID", color = WarningYellow)
                             }
+                        }
+                    }
+                    appCheckStatus.consoleAppsUrl?.let { url ->
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }.onFailure {
+                                    clipboard.setText(AnnotatedString(url))
+                                    onShowMessage("Link copied: $url")
+                                }
+                            },
+                            border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.6f)),
+                            modifier = Modifier.fillMaxWidth().testTag("app_check_open_console_button")
+                        ) {
+                            Icon(Icons.Default.OpenInNew, null, tint = EmeraldWin, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Open Firebase App Check Console", color = EmeraldWin)
                         }
                     }
                 }
@@ -679,6 +776,88 @@ fun AiCeoDashboardContent(
                 }
 
                 // (App Check diagnostic banner is rendered above the sub-tab content so every tab shows it.)
+
+                // Autonomous Growth Auto-Pilot Card (works even when Admin is away or cloud AI is offline)
+                item {
+                    Surface(
+                        color = CarbonSurface,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, EmeraldWin.copy(alpha = if (aiCeoPayroll.autoPilotEnabled) 0.6f else 0.25f)),
+                        modifier = Modifier.fillMaxWidth().testTag("ai_ceo_autopilot_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        if (preferNepali) "स्वतन्त्र ग्रोथ मोड (Auto-Pilot CEO)" else "AUTONOMOUS GROWTH AUTO-PILOT",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = EmeraldWin,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        if (preferNepali) "तपाईं नहुँदा पनि दैनिक ग्रोथ, कोठा र फ्रड जाँच" else "Daily self-decisions for growth, rooms & multi-ID safety",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Switch(
+                                    checked = aiCeoPayroll.autoPilotEnabled,
+                                    onCheckedChange = { enabled ->
+                                        onSaveAiCeoPayroll(aiCeoPayroll.copy(autoPilotEnabled = enabled))
+                                        onShowMessage(if (enabled) "Auto-Pilot Growth ON!" else "Auto-Pilot Growth paused.")
+                                    }
+                                )
+                            }
+                            if (multiDeviceCount > 0) {
+                                Text(
+                                    text = "⚠ Multi-ID Alert: $multiDeviceCount phone(s) have multiple accounts. Check Users → Multi-ID.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CrimsonFire,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (aiCeoPayroll.lastAutoPilotSummary.isNotBlank()) {
+                                Text(
+                                    text = aiCeoPayroll.lastAutoPilotSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { runAutoPilot(true) },
+                                    enabled = !autoPilotRunning && !isBusy,
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldWin, contentColor = ObsidianBg),
+                                    modifier = Modifier.weight(1f).testTag("ai_ceo_run_autopilot_button")
+                                ) {
+                                    Text(
+                                        if (preferNepali) "अहिले Auto-Pilot चलाउनुहोस्" else "Run & Apply Growth",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { onJumpToTarget(HealthJumpTarget.USERS) },
+                                    border = BorderStroke(1.dp, if (multiDeviceCount > 0) CrimsonFire.copy(alpha = 0.7f) else BorderSteel)
+                                ) {
+                                    Text(
+                                        if (multiDeviceCount > 0) "IDs ($multiDeviceCount)" else "Users",
+                                        color = if (multiDeviceCount > 0) CrimsonFire else TacticalCyan
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
                 // Daily Nepali Briefing Card
                 item {

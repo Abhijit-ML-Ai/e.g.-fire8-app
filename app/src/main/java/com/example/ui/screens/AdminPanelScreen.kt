@@ -158,6 +158,7 @@ fun AdminPanelScreen(
     openAlertsSignal: Int = 0,
     aiEmployees: List<AiEmployee> = emptyList(),
     aiCeoPayroll: AiCeoPayroll = AiCeoPayroll(),
+    allUserDevices: List<com.example.data.model.UserDeviceInfo> = emptyList(),
     onCreateAiEmployee: (String, String, AiEmployeeSpecialty, String, Long) -> Unit = { _, _, _, _, _ -> },
     onUpdateAiEmployeeSalary: (AiEmployee, Long) -> Unit = { _, _ -> },
     onPayAiEmployeeSalary: (AiEmployee, String) -> Unit = { _, _ -> },
@@ -262,6 +263,7 @@ fun AdminPanelScreen(
                 allDisputes = allDisputes,
                 aiEmployees = aiEmployees,
                 aiCeoPayroll = aiCeoPayroll,
+                allUserDevices = allUserDevices,
                 isBusy = isBusy,
                 onJumpToTarget = { target ->
                     selectedTab = when (target) {
@@ -373,6 +375,7 @@ fun AdminPanelScreen(
                 if (usersSubTab == 0) {
                     UsersManagementTab(
                         allUsers = allUsers,
+                        allUserDevices = allUserDevices,
                         staffEmails = staffEmails,
                         isBusy = isBusy,
                         onSetUserRole = onSetUserRole,
@@ -918,6 +921,7 @@ private fun EconomicsConfigTab(
 @Composable
 private fun UsersManagementTab(
     allUsers: List<UserProfile>,
+    allUserDevices: List<com.example.data.model.UserDeviceInfo> = emptyList(),
     staffEmails: List<StaffEmailGrant>,
     isBusy: Boolean,
     onSetUserRole: (UserProfile, UserRole) -> Unit,
@@ -929,11 +933,29 @@ private fun UsersManagementTab(
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var bannedOnlyFilter by remember { mutableStateOf(false) }
+    var multiDeviceOnlyFilter by remember { mutableStateOf(false) }
     var walletEditUser by remember { mutableStateOf<UserProfile?>(null) }
     var manualPenaltyUser by remember { mutableStateOf<UserProfile?>(null) }
     var showAddStaffDialog by remember { mutableStateOf(false) }
     var editingStaffGrant by remember { mutableStateOf<StaffEmailGrant?>(null) }
     val bannedCount = remember(allUsers) { allUsers.count { it.isEffectivelyBanned() } }
+
+    val deviceByUser = remember(allUserDevices) {
+        allUserDevices.associateBy { it.userId }
+    }
+    val usersByDeviceHash = remember(allUserDevices) {
+        allUserDevices
+            .filter { it.deviceHash.isNotBlank() }
+            .groupBy { it.deviceHash }
+            .mapValues { entry -> entry.value.map { it.userId }.distinct() }
+    }
+    val usersById = remember(allUsers) { allUsers.associateBy { it.userId } }
+    val multiDeviceUserCount = remember(allUsers, deviceByUser, usersByDeviceHash) {
+        allUsers.count { u ->
+            val hash = deviceByUser[u.userId]?.deviceHash.orEmpty()
+            hash.isNotBlank() && (usersByDeviceHash[hash]?.size ?: 0) > 1
+        }
+    }
 
     val mergedStaffList = remember(staffEmails, allUsers) {
         val byEmail = linkedMapOf<String, StaffEmailGrant>()
@@ -954,16 +976,21 @@ private fun UsersManagementTab(
         byEmail.values.toList()
     }
 
-    val filtered = remember(allUsers, searchQuery, bannedOnlyFilter) {
+    val filtered = remember(allUsers, searchQuery, bannedOnlyFilter, multiDeviceOnlyFilter, deviceByUser, usersByDeviceHash) {
         val q = searchQuery.trim().lowercase()
         allUsers.filter { user ->
+            val dev = deviceByUser[user.userId]
+            val sameDeviceCount = dev?.deviceHash?.takeIf { it.isNotBlank() }?.let { usersByDeviceHash[it]?.size ?: 1 } ?: 0
             val matchesBan = !bannedOnlyFilter || user.isEffectivelyBanned()
+            val matchesMulti = !multiDeviceOnlyFilter || sameDeviceCount > 1
             val matchesQuery = q.isEmpty() ||
                 user.inGameName.lowercase().contains(q) ||
                 user.ffUid.lowercase().contains(q) ||
                 user.email.lowercase().contains(q) ||
-                user.displayName.lowercase().contains(q)
-            matchesBan && matchesQuery
+                user.displayName.lowercase().contains(q) ||
+                dev?.deviceSummary?.lowercase()?.contains(q) == true ||
+                dev?.locationSummary?.lowercase()?.contains(q) == true
+            matchesBan && matchesMulti && matchesQuery
         }
     }
 
@@ -1083,10 +1110,22 @@ private fun UsersManagementTab(
                         label = { Text("All Users (${allUsers.size})") }
                     )
                     FilterChip(
-                        selected = bannedOnlyFilter,
-                        onClick = { bannedOnlyFilter = true },
+                        selected = bannedOnlyFilter && !multiDeviceOnlyFilter,
+                        onClick = {
+                            bannedOnlyFilter = true
+                            multiDeviceOnlyFilter = false
+                        },
                         label = { Text("Banned ($bannedCount)") },
                         modifier = Modifier.testTag("admin_filter_banned")
+                    )
+                    FilterChip(
+                        selected = multiDeviceOnlyFilter,
+                        onClick = {
+                            multiDeviceOnlyFilter = !multiDeviceOnlyFilter
+                            if (multiDeviceOnlyFilter) bannedOnlyFilter = false
+                        },
+                        label = { Text("Multi-ID ($multiDeviceUserCount)") },
+                        modifier = Modifier.testTag("admin_filter_multi_device")
                     )
                 }
             }
@@ -1159,6 +1198,56 @@ private fun UsersManagementTab(
                         style = MaterialTheme.typography.labelSmall,
                         color = TacticalCyan
                     )
+
+                    val devInfo = deviceByUser[user.userId]
+                    if (devInfo != null) {
+                        val linkedIds = devInfo.deviceHash.takeIf { it.isNotBlank() }
+                            ?.let { usersByDeviceHash[it] } ?: listOf(user.userId)
+                        val isMulti = linkedIds.size > 1
+                        val linkedNames = linkedIds
+                            .filter { it != user.userId }
+                            .mapNotNull { id -> usersById[id]?.let { u -> u.inGameName.ifBlank { u.email.substringBefore("@") } } }
+                        Surface(
+                            color = if (isMulti) CrimsonFire.copy(alpha = 0.14f) else CarbonSurface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (isMulti) CrimsonFire.copy(alpha = 0.65f) else BorderSteel),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Device: ${devInfo.deviceSummary}" +
+                                        (if (devInfo.appVersion.isNotBlank()) " (v${devInfo.appVersion})" else ""),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = "Location: ${devInfo.locationSummary}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                                Text(
+                                    text = if (isMulti) {
+                                        "⚠ ${linkedIds.size} IDs on this device!" +
+                                            (if (linkedNames.isNotEmpty()) " Linked: ${linkedNames.joinToString(", ")}" else "")
+                                    } else {
+                                        "IDs on this device: 1 (Unique)"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isMulti) CrimsonFire else EmeraldWin,
+                                    fontWeight = if (isMulti) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "Device & Location: Waiting for user's next login on latest app version",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                    }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         UserRole.entries.forEach { role ->
